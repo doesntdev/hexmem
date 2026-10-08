@@ -104,6 +104,7 @@ For a source checkout (Node 20+):
 npm ci
 npm run build
 export NODE_ENV=production
+export HEXMEM_AUTO_MIGRATE=false
 # Set DATABASE_URL through your operator-managed environment; never paste credentials into chat.
 npm run migrate
 mkdir -p "$HOME/.config/hexmem"
@@ -112,7 +113,7 @@ npm run bootstrap-admin -- --output "$HOME/.config/hexmem/admin.key"
 npm start
 ```
 
-The build emits `dist/src/` and `dist/sdk/`, including **all migration assets under `dist/migrations/`**. `npm start` runs the compiled service; it does not require TypeScript, tsx or development logging packages at runtime. `npm run dev` remains the source-development path.
+The build emits `dist/src/` and `dist/sdk/`, including **all migration assets under `dist/migrations/`**. `npm start` runs the compiled service; it does not require TypeScript, tsx or development logging packages at runtime. Production startup verifies migration checksums without DDL by default; run `npm run migrate` separately with the operator role, then start the service with the runtime role. `npm run dev` remains the source-development path and applies migrations by default.
 
 The explicit local bootstrap requires trusted database/operator access and POSIX private-file permissions. It creates the first unscoped administrator only when no active global admin exists, serializes concurrent attempts, and writes the generated key to a **new mode-0600 file**, never stdout. Existing files/symlinks are refused; no anonymous HTTP bootstrap exists. Use the file through a secret manager or protected environment to authenticate administrative clients. Do not commit or share it. If a COMMIT transport result is uncertain, the private file is retained: inspect database key metadata before retrying rather than assuming failure or deleting it.
 
@@ -124,9 +125,9 @@ import { HexMem } from 'hexmem';
 
 Build/pack from source with `npm pack`; prepack performs a clean compile and copies migration assets. Installing the tarball requires only production dependencies. Imports do not bind ports, apply migrations, or schedule jobs. Run the installed administrator executable as `hexmem-admin bootstrap --output <new-private-file>` after migrations.
 
-Build the production container with `podman build -t hexmem .` (Docker works with the same Dockerfile). It includes the compiled server, SDK, CLI, bootstrap and migration assets, defaults to `NODE_ENV=production`, and runs as the unprivileged `node` user. Supply a protected `DATABASE_URL` and expose the service only on an explicitly authorized network. Container bootstrap can run the same `node dist/src/admin.js bootstrap --output <mounted-private-path>` operator command before ordinary service startup.
+Build the production container with `podman build -t hexmem .` (Docker works with the same Dockerfile). It includes the compiled server, SDK, CLI, bootstrap and migration assets, defaults to `NODE_ENV=production`, and runs as the unprivileged `node` user. Supply a protected `DATABASE_URL` and expose the service only on an explicitly authorized network. Container setup must first run `node dist/src/db/migrate.js` with the migration role and `node dist/src/admin.js bootstrap --output <mounted-private-path>` with the trusted operator role, then start the ordinary service with its restricted runtime `DATABASE_URL`. The default production service verifies the ledger rather than applying DDL.
 
-These delivery checks are not full production-security signoff. Dependency refresh, enforced quotas, provider compatibility, and migration concurrency/checksums are separate remediation checkpoints. Do not run concurrent migration-capable replicas before the migration-safety work is complete.
+These delivery checks are not full production-security signoff. Dependency refresh, enforced quotas, provider compatibility, and deployment-role provisioning are separate remediation checkpoints. The migration runner serializes updated runners per database; do not mix old pre-lock releases with the new runner during rollout. Transactional DDL still takes ordinary PostgreSQL locks, so use a controlled deployment window for schema changes.
 
 ---
 
@@ -419,6 +420,8 @@ Malformed fields return 400 without issuing a key; a missing agent returns 404. 
 |----------|---------|-------------|
 | `PORT` | `3400` | Server port |
 | `DATABASE_URL` | — | PostgreSQL connection string (required) |
+| `HEXMEM_AUTO_MIGRATE` | `false` in production, otherwise `true` | Apply at startup or read-only verify; operator CLI always applies |
+| `HEXMEM_MIGRATION_LOCK_TIMEOUT_MS` | `30000` | Migration lock-wait limit in milliseconds |
 | `GEMINI_API_KEY` | — | Gemini API key for embeddings |
 | `OPENAI_API_KEY` | — | Alternative: OpenAI embeddings |
 | `EMBEDDING_PROVIDER` | `gemini` | `gemini`, `openai`, or `ollama` |
@@ -564,11 +567,24 @@ All memory tables include:
 
 ### Migrations
 
-Migrations live in `migrations/` and run in order (001-011). The migrator (`src/db/migrate.ts`) tracks applied migrations in a `_migrations` table.
+Migrations live in `migrations/` and are copied unchanged into `dist/migrations/`. Filenames use a unique positive 3–6 digit numeric identity followed by lowercase descriptive text (for example `012_new_feature.sql`); the runner sorts by numeric identity. New migrations must append after the applied prefix—never edit, delete, rename, or insert before released SQL.
+
+The runner leases one connection and holds a per-database advisory lock `(684257, 4)` before reading/changing `public._migrations`. Each SQL file and its checksum/ledger insert run in one transaction on that same connection. A failed file rolls back; prior successful files remain committed. Concurrent updated runners wait for that lock and recheck the ledger afterward. `HEXMEM_MIGRATION_LOCK_TIMEOUT_MS` defaults to `30000` and accepts a positive PostgreSQL-compatible integer; timeout fails without attempting migration DDL. Transactional DDL lock waits use that timeout too. The runner closes its migration session rather than returning uncertain transaction or lock state to the application pool.
+
+The ledger records exact-byte SHA256 checksums. Startup/CLI fails before new DDL on changed applied bytes, missing historical baseline assets, or a non-prefix ledger. Only transactional SQL is supported: top-level `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints, prepared transactions and similar transaction controls are rejected; PostgreSQL rejects nontransactional operations such as `CREATE INDEX CONCURRENTLY`. SQL literals, comments and PL/pgSQL bodies do not count as transaction control. Scripts are trusted operator code, not an untrusted SQL execution feature.
+
+Old ledgers lack checksums. Only the eleven pinned historical-release hashes are adopted, with `legacy_adopted=true` and original IDs/timestamps retained. Unknown or altered old SQL fails closed. Adoption records provenance; it does **not** independently verify an old database's schema. Restore/audit original release assets and divergent deployment history—do not bypass drift checks by manually stamping a current checksum.
+
+If a connection dies near COMMIT, the outcome may be uncertain. The runner never automatically retries: inspect the ledger and reconnect using the same immutable assets to determine what committed. Do not run an older unchecked release concurrently with this runner.
+
+**Role separation:** `npm run migrate` always applies with its operator-supplied `DATABASE_URL`. Production startup defaults to `HEXMEM_AUTO_MIGRATE=false`: it requires a fully applied checksum ledger, runs verification in a read-only transaction, and never adds columns or applies pending SQL. A runtime role needs table DML/sequence access for the app and SELECT on `public._migrations`, not schema-owner privileges. Provision/grant those roles through the database administrator, using separate protected environments for migration and service commands. Explicit `HEXMEM_AUTO_MIGRATE=true` is available for development or trusted operator-managed startup; it requires DDL privileges and is not the production default. Both modes use the same migration lock/checksums. Role provisioning and actual deployment remain operator-managed.
 
 ```bash
 # Run migrations manually
 npm run migrate
+
+# The runner is also used at server startup; SQL assets stay immutable.
+node tools/verify-migrations.mjs .verification/migration-smoke
 
 # Migrations are also auto-applied on server boot
 ```
@@ -634,6 +650,9 @@ npm test
 
 # Disposable isolated verification of API/security behavior (rootless Podman)
 node tools/test-isolated.mjs tests/authorization.test.ts tests/key-administration.test.ts
+
+# Actual compiled migration command: rollback, drift, legacy and concurrent-runner checks
+node tools/verify-migrations.mjs .verification/migration-smoke
 
 # Actual tarball install, CLI and public SDK/type declaration verification
 node tools/verify-package.mjs .verification/package-smoke

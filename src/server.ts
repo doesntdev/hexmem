@@ -29,8 +29,8 @@ async function main(): Promise<void> {
         } catch {
             app.log.warn('Embedding provider not available. Embedding features disabled.');
         }
-        app.log.info('Running database migrations...');
-        await runMigrations();
+        app.log.info(config.autoMigrate ? 'Running database migrations...' : 'Verifying applied database migrations...');
+        await runMigrations({ verifyOnly: !config.autoMigrate });
         await app.listen({ port: config.port, host: '0.0.0.0' });
         startBackgroundJobs();
     } catch (error) {

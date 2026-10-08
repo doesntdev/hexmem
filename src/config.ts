@@ -5,6 +5,7 @@ export interface Config {
     databaseUrl: string;
     nodeEnv: string;
     devKey: string | null;
+    autoMigrate: boolean;
 
     // Embedding
     embeddingProvider: 'gemini' | 'openai' | 'ollama';
@@ -24,12 +25,18 @@ function requiredEnv(name: string): string {
 
 export function loadConfig(): Config {
     const embeddingProvider = (process.env.EMBEDDING_PROVIDER || 'gemini') as Config['embeddingProvider'];
+    const nodeEnv = process.env.NODE_ENV || 'development';
+    const migrationMode = process.env.HEXMEM_AUTO_MIGRATE ?? (nodeEnv === 'production' ? 'false' : 'true');
+    if (migrationMode !== 'true' && migrationMode !== 'false') {
+        throw new Error('HEXMEM_AUTO_MIGRATE must be true or false');
+    }
 
     return {
         port: parseInt(process.env.PORT || '3400', 10),
         databaseUrl: requiredEnv('DATABASE_URL'),
-        nodeEnv: process.env.NODE_ENV || 'development',
+        nodeEnv,
         devKey: process.env.HEXMEM_DEV_KEY || null,
+        autoMigrate: migrationMode === 'true',
 
         embeddingProvider,
         geminiApiKey: process.env.GEMINI_API_KEY || null,
