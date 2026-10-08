@@ -546,16 +546,15 @@ describe('Legacy relationship isolation and global credential controls', () => {
         expect((await request('POST', '/api/v1/decay/sweep', globalWriter, { agent_id: agent.id })).status).toBe(200);
     });
 
-    it('key metadata listing is scoped and foreign revocation is denied', async () => {
+    it('key administration requires a global administrator even for scoped metadata and foreign revocation', async () => {
         const keys = await request('GET', '/api/v1/keys', readKey);
-        expect(keys.status).toBe(200);
-        expect(keys.data.keys.length).toBeGreaterThan(0);
-        expect(keys.data.keys.every((key: { agent_id: string }) => key.agent_id === agent.id)).toBe(true);
+        expect(keys.status).toBe(403);
+        expect(keys.data).not.toHaveProperty('keys');
         const foreignKeys = await request('GET', `/api/v1/keys?agent_id=${other.id}`);
         expect(foreignKeys.status).toBe(200);
         expect(foreignKeys.data.keys.length).toBeGreaterThan(0);
         const id = foreignKeys.data.keys[0].id;
-        expect((await request('DELETE', `/api/v1/keys/${id}`, writeKey)).status).toBe(404);
+        expect((await request('DELETE', `/api/v1/keys/${id}`, writeKey)).status).toBe(403);
         const after = await request('GET', `/api/v1/keys?agent_id=${other.id}`);
         expect(after.data.keys.find((key: { id: string }) => key.id === id).revoked_at).toBeNull();
         expect((await request('GET', `/api/v1/facts/${otherFactId}`, foreignWriter)).status).toBe(200);

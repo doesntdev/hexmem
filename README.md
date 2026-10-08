@@ -297,7 +297,7 @@ const tools = getOpenClawTools(mem);
 
 All endpoints require `Authorization: Bearer <key>` except `/health`.
 
-Agent-scoped keys can access only their own agent and records. Omitting an agent filter on a list resolves to the key's scope; an explicit foreign scope is rejected with 403, and foreign resource IDs return 404. `read` permits reads, search and recall; `write` permits data changes. `admin` satisfies read/write but does not widen an agent-scoped key. Creating agents requires a global administrator. New API routes are denied until an explicit access policy is registered.
+Agent-scoped keys can access only their own agent and records. Omitting an agent filter on a list resolves to the key's scope; an explicit foreign scope is rejected with 403, and foreign resource IDs return 404. `read` permits reads, search and recall; `write` permits data changes. `admin` satisfies read/write but does not widen an agent-scoped key. Creating agents and administering API keys require a global administrator. New API routes are denied until an explicit access policy is registered.
 
 ### Agents
 
@@ -350,6 +350,25 @@ Same pattern for `/api/v1/decisions`, `/api/v1/tasks`, `/api/v1/events`, `/api/v
 | `GET` | `/api/v1/edges/graph/:type/:id` | Bidirectional graph traversal |
 | `DELETE` | `/api/v1/edges/:id` | Remove edge |
 
+### API Key Administration
+
+Only a **global administrator** (an unscoped key with `admin` permission) can create, list, or revoke credentials. Agent-scoped admins cannot delegate keys; ordinary global read/write keys cannot manage them. Metadata is administrator-only and never returns the raw key or its hash.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/keys` | Issue a key; raw credential returned only here, with `Cache-Control: no-store` |
+| `GET` | `/api/v1/keys` | Metadata only; optional `?agent_id=<uuid>` filter |
+| `DELETE` | `/api/v1/keys/:id` | Revoke a key; subsequent authentication fails |
+
+Issuance fields:
+- `name`: required non-blank string, at most 200 characters.
+- `agent_id`: existing agent UUID; omitted or `null` means explicit global scope.
+- `permissions`: unique values from `read`, `write`, `admin`; omitted defaults to `['read', 'write']`. An explicit `[]` grants no access.
+- `rate_limit`: integer from 1 to 2147483647; default 1000. This is validated policy metadata, not yet an enforced request quota.
+- `expires_at`: future, calendar-valid RFC3339 timestamp with a timezone and optional millisecond precision; omitted or `null` means no expiry.
+
+Malformed fields return 400 without issuing a key; a missing agent returns 404. Revoked, expired, or malformed legacy permission sets return 401. Key management is not anonymously bootstrapped: the development bypass works only in development. A production admin-bootstrap mechanism is a separate delivery requirement. Existing credentials are not automatically revoked; audit previously issued global/admin keys before exposing the service.
+
 ### System
 
 | Method | Endpoint | Description |
@@ -357,7 +376,7 @@ Same pattern for `/api/v1/decisions`, `/api/v1/tasks`, `/api/v1/events`, `/api/v
 | `GET` | `/health` | Server health (unauthenticated) |
 | `GET` | `/api/v1/decay/status` | Decay lifecycle dashboard |
 | `POST` | `/api/v1/decay/sweep` | Trigger manual decay sweep |
-| `POST/GET` | `/api/v1/keys` | API key management |
+| `POST/GET` | `/api/v1/keys` | Global-administrator-only API key management |
 | `GET` | `/api/v1/analytics/queries` | Query log analytics |
 
 ---

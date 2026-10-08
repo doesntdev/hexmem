@@ -49,10 +49,10 @@ policy('GET', 'edges/graph/:type/:id', { permission: 'read', scope: 'query', gra
 policy('GET', 'decay/status', { permission: 'read', scope: 'query' });
 policy('POST', 'decay/sweep', { permission: 'write', scope: 'body' });
 policy('GET', 'analytics/queries', { permission: 'read', scope: 'query' });
-// Key administration is tightened separately in the F02 checkpoint.
-policy('GET', 'keys', { permission: 'read', scope: 'query' });
-policy('POST', 'keys', { permission: 'write' });
-policy('DELETE', 'keys/:id', { permission: 'write', resource: 'api_keys' });
+// Credential delegation is deliberately global-admin-only, independent of data scope.
+policy('GET', 'keys', { permission: 'read', scope: 'query', globalAdmin: true });
+policy('POST', 'keys', { permission: 'write', globalAdmin: true });
+policy('DELETE', 'keys/:id', { permission: 'write', resource: 'api_keys', globalAdmin: true });
 
 class AccessError extends Error {
     constructor(readonly statusCode: number, message: string) { super(message); }

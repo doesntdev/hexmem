@@ -10,7 +10,7 @@ Approved public test seams: existing REST API and affected public SDK/plugin con
 | Finding | Status | Acceptance boundary |
 |---|---|---|
 | F01 | Completed | Identity-derived scope + read/write permissions across every existing data route, child relation, graph, analytics and maintenance; denied requests leave data unchanged; legitimate same-agent access works |
-| F02 | Pending | Admin-only key administration, validated issuance, no scope/privilege escalation |
+| F02 | Completed | Global-admin-only key administration, validated issuance, no scope/privilege escalation |
 | F03 | Pending | Source, compiled server, image, installed CLI and SDK startup/package smokes |
 | F04 | Pending | Single-client atomic migrations, immutable checksums and concurrent-runner serialization |
 | F05 | Pending | Configurable generation/embedding roles, versioned compatible embedding spaces, correct update invalidation |
@@ -41,4 +41,22 @@ Final cumulative compatibility: 140 passing cases, the same four baseline absent
 
 Acceptance checkpoint: `fix/f01-agent-authorization`, commit subject `fix: enforce agent-scoped API authorization`. This log is committed with the reviewed implementation; later findings remain pending rather than being silently included in F01 acceptance.
 
-F02 key issuance escalation remains explicitly open; this checkpoint does not claim the service is production-safe until key administration is also secured.
+F02 key issuance escalation was explicitly open at the F01 checkpoint; F01 did not claim production-security acceptance.
+
+## F02 — global administrator key administration
+
+Baseline: `848188c5d62854d62de6fca0739f8f332bb59394`. Active branch: `fix/f02-key-administration`.
+
+Policy: only an unscoped (`agentId: null`) credential with `admin` permission may create, list (including HEAD), or revoke API keys. Agent-scoped admins retain their F01 data access but cannot delegate credentials. Ordinary global readers/writers also cannot administer keys. No delegated key issuance is added in this checkpoint. A valid global administrator may explicitly issue scoped or global keys and choose only recognized `read`, `write`, `admin` permissions; an empty array is an intentional deny-all key, never a default grant.
+
+Validate names, scope UUID/existence, permission-array shape/values/uniqueness, positive PostgreSQL-compatible integer rate limits, and future timezone-qualified expiration values. Reject malformed input without a row or raw key. Default scope, permissions, rate, and expiry are explicit. Metadata never exposes raw credentials or hashes; raw keys appear only in the creation response, marked non-cacheable. Revoked and expired keys fail authentication without revealing their previous authority. Rate limit enforcement itself remains F13, not a claim made by storing validated metadata.
+
+Acceptance gates: focused real API RED/GREEN regressions, updated F01 security matrix, independent specification/security review followed by code-quality review, unchanged baseline provider-failure identities, build/typechecks, owned-container cleanup, and a local checkpoint commit. No pushes, deployments, existing key rotation, or production database/profile edits.
+
+Verification history: a scoped writer issuance regression returned 201 before the global-admin policy and 403 after it. The expanded issuance validation suite reproduced 27 failures before repair and then passed. Removing the global-admin requirement caused eight distinguishing failures; removing legacy permission validation caused four distinguishing failures. Both controlled mutations were restored before final gates.
+
+Final gates: 51 key-administration plus 66 F01 API tests pass (117 total), with stored global-admin positive controls, denied subject-key revocation readbacks, explicit defaults/deny-all permissions, strict input validation, expiration/revocation lifecycle, metadata projection, HEAD, and cache-control checks. The separate local-transport suite passes 3/3; it remains explicit fixture evidence, not real provider acceptance. Full compatibility reports 191 passes, the exact same four baseline absent-provider failures, and three transport skips out of 198. Source build, strict new/affected test typecheck, runner syntax and diff checks pass.
+
+The shared disposable runner serializes test files so global key-inventory assertions are not invalidated by another file's fixture writes; within-test concurrency checks remain concurrent. No runtime dependency, production database, deployed key, or profile changed. Existing global/admin keys are not automatically invalidated by this patch; an operator must audit previously issued credentials before exposure. Both independent specification/security and code-quality/reliability reviews passed on staged candidate `e15cfc706c4f344e71fb2fd1c49b189fd1c1cab06845b631349048ef6eedb877`. The reviewed implementation remained unchanged; final build, strict affected-test typecheck, syntax/diff checks, exact receipt totals and baseline failure identities, and container cleanup were verified at acceptance.
+
+Acceptance checkpoint: `fix/f02-key-administration`, commit subject `fix: restrict API key administration to global admins`. This acceptance log is committed with the reviewed implementation. F03 production packaging/bootstrap and F13 quota enforcement remain pending; F02 is not whole-service production-security signoff.

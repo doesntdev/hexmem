@@ -97,7 +97,7 @@ try {
         '-e', 'HEXMEM_TEST_DATABASE_URL=postgres://hexmem@127.0.0.1:5432/hexmem',
         ...(providerFixture ? ['-e', 'HEXMEM_TEST_PROVIDER_FIXTURE=1'] : []),
         app, 'node', 'node_modules/vitest/vitest.mjs', 'run', ...files,
-        '--reporter=json', '--outputFile=/audit/results.json'], 180000);
+        '--no-file-parallelism', '--reporter=json', '--outputFile=/audit/results.json'], 180000);
     writeFileSync(join(outputDir, 'test.log'), result.output);
     process.exitCode = result.status;
     console.log(`Tests exit ${result.status}; evidence: ${outputDir}`);

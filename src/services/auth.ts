@@ -3,6 +3,7 @@ import { query } from '../db/connection.js';
 import { getConfig } from '../config.js';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { AuthContext, ApiKey } from '../types/index.js';
+import { isPermissionSet } from './api-key-input.js';
 
 const KEY_PREFIX = 'hxm_';
 const KEY_LENGTH = 32; // 32 random hex chars after prefix
@@ -46,10 +47,10 @@ export async function createApiKey(opts: {
             keyHash,
             keyPrefix,
             opts.name,
-            opts.agentId || null,
-            opts.permissions || ['read', 'write'],
-            opts.rateLimit || 1000,
-            opts.expiresAt || null,
+            opts.agentId ?? null,
+            opts.permissions ?? ['read', 'write'],
+            opts.rateLimit ?? 1000,
+            opts.expiresAt ?? null,
         ]
     );
 
@@ -73,11 +74,14 @@ export async function verifyApiKey(rawKey: string): Promise<AuthContext | null> 
 
     const key = rows[0];
 
-    // Check revocation
-    if (key.revoked_at) return null;
+    // Revoked or malformed legacy authority is never authenticated.
+    if (key.revoked_at || !isPermissionSet(key.permissions)) return null;
 
     // Check expiry
-    if (key.expires_at && new Date(key.expires_at) < new Date()) return null;
+    if (key.expires_at !== null) {
+        const expiresAt = new Date(key.expires_at).getTime();
+        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
+    }
 
     // Update last_used_at (fire and forget)
     query('UPDATE api_keys SET last_used_at = NOW() WHERE id = $1', [key.id]).catch(() => { });
