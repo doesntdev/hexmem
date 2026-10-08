@@ -4,10 +4,26 @@ Multi-agent structured memory system — PostgreSQL + pgvector.
 
 HexMem gives AI agents persistent, searchable memory with semantic embeddings, relationship graphs, and hybrid recall. Framework-agnostic with a REST API, TypeScript SDK, and CLI.
 
+## Current Upgrade Status
+
+The first four assessment checkpoints are implemented and independently reviewed:
+
+| Checkpoint | Delivered |
+|---|---|
+| F01 — Authorization | Identity-derived agent scope, read/write permissions, related-record ownership checks, and fail-closed policies for undeclared API routes |
+| F02 — Key administration | Global-admin-only credential administration, validated grants/expiration, metadata-only listings, and revocation checks |
+| F03 — Production artifacts | Runnable compiled service, packaged SQL assets, installed SDK/types and CLI, non-root image, and explicit first-admin bootstrap |
+| F04 — Migration safety | Single-connection transactions, serialized runners, immutable checksums, pinned legacy adoption, and read-only production startup verification |
+
+**This is not whole-service production signoff.** F05–F13 remain open: provider/model and embedding compatibility, recoverable ingestion, recall validity, decay policies, retrieval correctness and bounds, client/plugin parity, analytics, backfills, dependencies, and deterministic CI/exposure controls.
+
+See [REMEDIATION.md](REMEDIATION.md) for current acceptance boundaries and evidence. The [original assessment](hexmem-assessment-2026-10-07.md) describes the historical baseline, not the current implementation.
+
 ---
 
 ## Table of Contents
 
+- [Current Upgrade Status](#current-upgrade-status)
 - [For Users](#for-users)
   - [Quick Start](#quick-start)
   - [OpenClaw Integration](#openclaw-integration)
@@ -33,13 +49,13 @@ HexMem gives AI agents persistent, searchable memory with semantic embeddings, r
 
 - **Node.js** 20+
 - **Podman** or **Docker** (for PostgreSQL)
-- **Gemini API key** (for embeddings; OpenAI and Ollama also supported)
+- A compatible embedding provider for semantic search. Provider-free CRUD is available, but readiness does not certify working inference. See the [embedding limitations](#embedding-servicesembedding).
 
 ### 1. Clone & Install
 
 ```bash
 git clone https://github.com/doesntdev/hexmem.git && cd hexmem
-npm install
+npm ci
 ```
 
 ### 2. Start PostgreSQL
@@ -54,15 +70,17 @@ podman compose up -d
 docker compose up -d
 ```
 
-This starts a PostgreSQL container (`hexmem-db`) on **port 5433** with:
+This starts a PostgreSQL container (`hexmem-db`) bound to **127.0.0.1:5433** with:
 - User: `hexmem` / Password: `hexmem_dev` (override with `HEXMEM_DB_PASSWORD`)
 - Database: `hexmem`
 - pgvector extension pre-installed
 - Persistent volume (`hexmem_pgdata`)
 
+These are development credentials. If you override `HEXMEM_DB_PASSWORD`, also update the client connection URL. Do not use the Compose defaults for a deployed service.
+
 Verify it's healthy:
 ```bash
-podman exec hexmem-db pg_isready -U hexmem -d hexmem
+podman exec hexmem-db pg_isready -h 127.0.0.1 -U hexmem -d hexmem
 ```
 
 ### 3. Configure
@@ -73,7 +91,7 @@ cp .env.example .env
 
 Edit `.env` and set your embedding provider API key:
 ```bash
-# Required — your Gemini API key for embeddings
+# Optional for provider-free CRUD; needed for Gemini embedding features
 GEMINI_API_KEY=your_gemini_api_key_here
 
 # Database — matches compose defaults, no changes needed
@@ -86,15 +104,18 @@ DATABASE_URL=postgres://hexmem:hexmem_dev@localhost:5433/hexmem
 npm run dev
 ```
 
-On first boot, HexMem automatically:
+Development startup applies migrations by default:
 - Runs all SQL migrations (enables pgvector, pg_trgm, creates all tables)
 - Starts listening on `http://localhost:3400`
 
+The API binds **0.0.0.0**, not only loopback. Restrict development access to a trusted network. `.env.example` explicitly enables a development-only administrator bypass, not a production credential.
+
 Verify:
 ```bash
-curl http://localhost:3400/health
-# → {"status":"ok"}
+curl --fail http://localhost:3400/health
 ```
+
+`/health` reports database connectivity and the selected provider. HTTP 200 does not establish inference availability, embedding compatibility, or extraction quality. Create agents through `POST /api/v1/agents`; use the returned UUID in API `agent_id` fields and SDK memory/session operations.
 
 ### Production Build and First Administrator
 
@@ -110,6 +131,9 @@ npm run migrate
 mkdir -p "$HOME/.config/hexmem"
 chmod 700 "$HOME/.config/hexmem"
 npm run bootstrap-admin -- --output "$HOME/.config/hexmem/admin.key"
+
+# In a separate protected environment, replace DATABASE_URL with the
+# restricted runtime-role URL before starting the ordinary service.
 npm start
 ```
 
@@ -123,7 +147,7 @@ For an installed npm artifact, the SDK exports are `hexmem` and `hexmem/sdk`, an
 import { HexMem } from 'hexmem';
 ```
 
-Build/pack from source with `npm pack`; prepack performs a clean compile and copies migration assets. Installing the tarball requires only production dependencies. Imports do not bind ports, apply migrations, or schedule jobs. Run the installed administrator executable as `hexmem-admin bootstrap --output <new-private-file>` after migrations.
+Build/pack from source with `npm pack`; prepack performs a clean compile and copies migration assets. Install the resulting local tarball in a consumer project; pushing to GitHub does not publish a new npm release. Installing the tarball requires only production dependencies. Imports do not bind ports, apply migrations, or schedule jobs. Run the installed administrator executable as `hexmem-admin bootstrap --output <new-private-file>` after migrations.
 
 Build the production container with `podman build -t hexmem .` (Docker works with the same Dockerfile). It includes the compiled server, SDK, CLI, bootstrap and migration assets, defaults to `NODE_ENV=production`, and runs as the unprivileged `node` user. Supply a protected `DATABASE_URL` and expose the service only on an explicitly authorized network. Container setup must first run `node dist/src/db/migrate.js` with the migration role and `node dist/src/admin.js bootstrap --output <mounted-private-path>` with the trusted operator role, then start the ordinary service with its restricted runtime `DATABASE_URL`. The default production service verifies the ledger rather than applying DDL.
 
@@ -133,60 +157,23 @@ These delivery checks are not full production-security signoff. Dependency refre
 
 ## OpenClaw Integration
 
-HexMem includes a ready-to-use OpenClaw plugin and setup script. One command installs everything:
+The repository includes `openclaw-plugin/`, the `getOpenClawTools` SDK helper, and `tools/setup-openclaw.ts`.
 
-```bash
-# Ensure HexMem is running first
-npm run dev
+**The standalone plugin/setup path is experimental and remains F10 work.** API field drift and setup/check behavior are recorded in the assessment; do not treat installation output or `--check` as integration acceptance. Setup can modify OpenClaw configuration, extension files, agent memory files, and HexMem records. Review its behavior and back up local configuration before running it. No live OpenClaw profile was modified during these remediation checkpoints.
 
-# Run setup — specify your OpenClaw agent slugs
-npx tsx tools/setup-openclaw.ts --agents my-agent,my-other-agent
-```
-
-This single command:
-1. **Verifies** HexMem is alive
-2. **Creates** a HexMem agent for each OpenClaw agent
-3. **Installs** the `hexmem` plugin to `~/.openclaw/extensions/hexmem/`
-4. **Updates** `openclaw.json` — claims the memory slot, configures tools and compaction
-5. **Updates** each agent's `MEMORY.md` with HexMem connection info
-6. **Validates** end-to-end recall
-
-```bash
-# After setup:
-openclaw restart                         # activate the plugin
-openclaw plugins list                    # verify 'hexmem' shows up
-
-# Verify-only mode (no changes):
-npx tsx tools/setup-openclaw.ts --agents my-agent --check
-
-# Custom HexMem URL:
-npx tsx tools/setup-openclaw.ts --agents my-agent --hexmem-url http://myhost:3400
-```
-
-### Tools Available to Agents
-
-Once integrated, every OpenClaw agent gets these tools:
-
-| Tool | What it does |
-|------|-------------|
-| `hexmem_recall` | Semantic + keyword + recency search across all memory types |
-| `hexmem_store` | Store facts, decisions, events, or tasks with auto-embedding |
-| `hexmem_search` | Direct vector search over a specific table |
-| `hexmem_status` | Memory health: agent info, decay status |
-| `hexmem_sql` | Raw SQL queries (SELECT only) for exploration |
-| `hexmem_session_log` | Log session messages for continuity across compaction |
+The SDK helper returns `memory_store`, `memory_recall`, and `memory_update_core`; it is distinct from the standalone plugin. Plugin repair and a genuinely non-mutating setup check remain separate work.
 
 ### Standalone SDK Integration
 
-For non-OpenClaw frameworks, use the SDK directly:
+For non-OpenClaw frameworks, use the installed SDK directly. From a built source checkout, import `./dist/sdk/index.js` instead. Supply an existing agent UUID through `HEXMEM_AGENT_ID` and a protected client credential through `HEXMEM_API_KEY`:
 
 ```typescript
-import { HexMem } from './sdk/index.js';
+import { HexMem } from 'hexmem';
 
 const mem = new HexMem({
   baseUrl: 'http://localhost:3400',
   apiKey: 'your_api_key',
-  agentId: 'my-agent',
+  agentId: process.env.HEXMEM_AGENT_ID!,
 });
 
 // Store memories during agent execution
@@ -200,7 +187,7 @@ const context = await mem.recall('user preferences', { types: ['fact'] });
 
 ## CLI Reference
 
-The CLI is a fully-featured interface to HexMem. Set defaults with env vars or pass flags.
+The CLI exposes the commands below. Set defaults with environment variables or pass flags. The example key is development-only; supply a protected credential outside development.
 
 ```bash
 # Set defaults
@@ -208,9 +195,12 @@ export HEXMEM_AGENT=my-agent
 export HEXMEM_URL=http://localhost:3400
 export HEXMEM_API_KEY=hexmem_dev_key
 
-# Or use npx directly
-npx tsx src/cli.ts <command> [options]
+# From a source checkout, build first, then use the compiled CLI
+npm run build
+npm run cli -- help
 ```
+
+The `hexmem` executable below is available after installing the local tarball. The CLI attempts slug-to-UUID resolution before agent-specific commands; prefer UUIDs for predictable behavior.
 
 ### Commands
 
@@ -234,7 +224,6 @@ hexmem recall "api" --limit 20             # Adjust result count
 
 # Session management
 hexmem sessions                            # List recent sessions
-hexmem session <id>                        # View session messages
 
 # Maintenance
 hexmem decay sweep                         # Run manual decay sweep
@@ -245,31 +234,35 @@ hexmem decay status                        # View decay lifecycle stats
 
 | Flag | Description |
 |------|-------------|
-| `--agent <slug>` | Override default agent |
+| `--agent <slug-or-uuid>` | Override default agent |
 | `--types <list>` | Comma-separated types to search |
 | `--limit <n>` | Max results (default: 10) |
-| `--format json` | JSON output for scripting |
+| `--tags <list>` | Comma-separated tags for storage |
+| `--priority <n>` | Task priority |
+| `--description <text>` | Description for storage |
+
+There is no single-session detail command or JSON-output mode in the current CLI. Maintenance requires appropriate admin permission; an agent scope is never widened by that permission.
 
 ---
 
 ## SDK
 
-TypeScript SDK for programmatic access:
+TypeScript SDK for an installed local tarball. For a built source checkout, use `./dist/sdk/index.js` instead. Supply an existing agent UUID through `HEXMEM_AGENT_ID` (an application-provided example variable, not a server setting). The SDK does not automatically resolve a slug for memory/session operations. Provide `HEXMEM_API_KEY` through a protected client environment; the development bypass is not a production credential.
 
 ```typescript
-import { HexMem } from './sdk/index.js';
+import { HexMem } from 'hexmem';
 
 const mem = new HexMem({
   baseUrl: 'http://localhost:3400',
   apiKey: 'your_api_key',
-  agentId: 'my-agent',
+  agentId: process.env.HEXMEM_AGENT_ID!,
 });
 
 // ─── Session lifecycle ───
 const session = await mem.startSession();
 await mem.addMessage(session.id, { role: 'user', content: 'Deploy the app' });
 await mem.addMessage(session.id, { role: 'assistant', content: 'Deploying now...' });
-await mem.endSession(session.id); // triggers summarization + extraction
+await mem.endSession(session.id); // Attempts session summarization
 
 // ─── Store structured memories ───
 await mem.storeFact({
@@ -281,7 +274,6 @@ await mem.storeDecision({
   title: 'Use Fastify over Express',
   decision: 'Fastify',
   rationale: 'Better TypeScript support, schema validation, faster benchmarks',
-  context: 'API framework selection',
   tags: ['infrastructure'],
 });
 
@@ -294,7 +286,7 @@ await mem.storeTask({
 
 await mem.storeEvent({
   title: 'Database migration completed',
-  event_type: 'milestone',
+  eventType: 'milestone',
   severity: 'info',
   tags: ['ops'],
 });
@@ -303,9 +295,9 @@ await mem.storeEvent({
 const results = await mem.recall('database performance', {
   types: ['fact', 'decision'],
   limit: 5,
-  semantic_weight: 0.7,
-  keyword_weight: 0.2,
-  recency_weight: 0.1,
+  semanticWeight: 0.7,
+  keywordWeight: 0.2,
+  recencyWeight: 0.1,
 });
 
 // ─── Core memory (per-agent state) ───
@@ -314,12 +306,14 @@ const agent = await mem.getAgent();
 console.log(agent.core_memory); // { current_task: 'deploying v2', mood: 'focused' }
 ```
 
+SDK options are camelCase (`eventType`, `semanticWeight`, `includeRelated`); corresponding REST fields are snake_case. Session ingestion awaits embedding, extraction, and derived-item storage. It is not a durable background queue.
+
 ### Getting OpenClaw-Compatible Tools
 
 ```typescript
-import { HexMem, getOpenClawTools } from './sdk/index.js';
+import { HexMem, getOpenClawTools } from 'hexmem';
 
-const mem = new HexMem({ baseUrl: '...', apiKey: '...', agentId: 'openclaw' });
+const mem = new HexMem({ baseUrl: 'http://localhost:3400', apiKey: '...', agentId: process.env.HEXMEM_AGENT_ID! });
 const tools = getOpenClawTools(mem);
 // Returns tool definitions for: memory_store, memory_recall, memory_update_core
 ```
@@ -409,8 +403,7 @@ Malformed fields return 400 without issuing a key; a missing agent returns 404. 
 | `GET` | `/health` | Server health (unauthenticated) |
 | `GET` | `/api/v1/decay/status` | Decay lifecycle dashboard |
 | `POST` | `/api/v1/decay/sweep` | Trigger manual decay sweep |
-| `POST/GET` | `/api/v1/keys` | Global-administrator-only API key management |
-| `GET` | `/api/v1/analytics/queries` | Query log analytics |
+| `GET` | `/api/v1/analytics/queries` | Analytics endpoint; persistence repair remains F11 |
 
 ---
 
@@ -418,17 +411,20 @@ Malformed fields return 400 without issuing a key; a missing agent returns 404. 
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PORT` | `3400` | Server port |
+| `PORT` | `3400` | Server port; API binds all interfaces |
+| `NODE_ENV` | `development` | Set `production` explicitly for deployed services |
 | `DATABASE_URL` | — | PostgreSQL connection string (required) |
 | `HEXMEM_AUTO_MIGRATE` | `false` in production, otherwise `true` | Apply at startup or read-only verify; operator CLI always applies |
 | `HEXMEM_MIGRATION_LOCK_TIMEOUT_MS` | `30000` | Migration lock-wait limit in milliseconds |
-| `GEMINI_API_KEY` | — | Gemini API key for embeddings |
-| `OPENAI_API_KEY` | — | Alternative: OpenAI embeddings |
+| `GEMINI_API_KEY` | — | Gemini embeddings and current extraction/summarization |
+| `OPENAI_API_KEY` | — | OpenAI embedding adapter; see dimension limitation below |
 | `EMBEDDING_PROVIDER` | `gemini` | `gemini`, `openai`, or `ollama` |
-| `HEXMEM_DEV_KEY` | `hexmem_dev_key` | Development auth bypass key |
+| `OLLAMA_URL` | `http://localhost:11434` | Ollama endpoint |
+| `OLLAMA_MODEL` | `nomic-embed-text` | Ollama embedding model |
+| `HEXMEM_DEV_KEY` | Unset | Explicit development-only bypass; set by `.env.example` |
 | `HEXMEM_URL` | `http://localhost:3400` | CLI/SDK: API base URL |
-| `HEXMEM_API_KEY` | `hexmem_dev_key` | CLI/SDK: API key |
-| `HEXMEM_AGENT` | — | CLI: Default agent slug |
+| `HEXMEM_API_KEY` | CLI falls back to the development example key | CLI credential; SDK examples pass it explicitly |
+| `HEXMEM_AGENT` | — | CLI: Default agent slug or UUID |
 
 ---
 
@@ -459,8 +455,8 @@ graph TD
         end
 
         subgraph Embedding["Embedding Layer"]
-            Gemini["Gemini (text-embedding-004)"]
-            OpenAI["OpenAI (ada-002)"]
+            Gemini["Gemini (gemini-embedding-001)"]
+            OpenAI["OpenAI (text-embedding-3-small; dimension repair pending)"]
             Ollama["Ollama (local)"]
         end
     end
@@ -479,11 +475,11 @@ graph TD
 ### Request Lifecycle
 
 1. **Auth** — `Bearer` token extracted, validated against `api_keys` table (or dev key bypass)
-2. **Routing** — Fastify routes dispatch to handlers
-3. **Embedding** — Content is auto-embedded on write (async, non-blocking)
+2. **Authorization and routing** — Operation/scope policy and record ownership are checked before handlers
+3. **Embedding** — Write handlers await embedding where implemented
 4. **Extraction** — Session messages trigger LLM extraction of facts/decisions/tasks/events
 5. **Dedup** — New items are checked against existing memory (trigram + cosine similarity)
-6. **Decay** — Background sweeper moves items through `active → cooling → archived`
+6. **Decay** — Background sweeper implements `active → cooling → archived`; effective policies/clocks remain F08
 
 ---
 
@@ -492,7 +488,9 @@ graph TD
 ```
 hexmem/
 ├── src/
-│   ├── server.ts           # Fastify server bootstrap + middleware
+│   ├── server.ts           # Executable startup, migration verification and shutdown
+│   ├── app.ts              # Fastify application factory + route registration
+│   ├── admin.ts            # Explicit first-administrator bootstrap
 │   ├── config.ts           # Centralized config from env vars
 │   ├── cli.ts              # CLI interface (agents, recall, store, status, etc.)
 │   ├── db/
@@ -513,7 +511,7 @@ hexmem/
 │   │   ├── dedup.ts        # Syntactic (trigram) + semantic (cosine) dedup
 │   │   ├── decay.ts        # Memory lifecycle sweeper
 │   │   ├── querylog.ts     # Query analytics tracking
-│   │   └── jobs.ts         # Background job scheduler (decay sweeps)
+│   │   ├── jobs.ts         # Background job scheduler (decay sweeps)
 │   │   └── embedding/      # Embedding provider abstraction
 │   └── types/
 │       └── index.ts        # Shared TypeScript types
@@ -522,7 +520,7 @@ hexmem/
 │   ├── client.ts           # HexMem client class
 │   ├── types.ts            # SDK types
 │   └── openclaw-tools.ts   # OpenClaw tool definitions
-├── tools/                 # (not tracked) Internal migration + setup scripts
+├── tools/                 # Tracked build, setup and isolated-verification tools
 ├── tests/
 │   ├── helpers.ts                 # Test utilities
 │   ├── phase1-foundation.test.ts  # Agent + DB foundation tests
@@ -559,8 +557,8 @@ hexmem/
 
 ### Shared Columns
 
-All memory tables include:
-- `embedding vector(768)` — auto-generated via Gemini/OpenAI
+Memory records use these fields where applicable; not every table has an embedding:
+- `embedding vector(768)` — current fixed dimension; OpenAI's 1536-dimensional adapter is incompatible until F05
 - `decay_status` — `active`, `cooling`, or `archived`
 - `agent_id` — scoping to a specific agent
 - `created_at`, `updated_at`
@@ -586,7 +584,7 @@ npm run migrate
 # The runner is also used at server startup; SQL assets stay immutable.
 node tools/verify-migrations.mjs .verification/migration-smoke
 
-# Migrations are also auto-applied on server boot
+# Production startup verifies only; development applies by default.
 ```
 
 ---
@@ -610,7 +608,9 @@ Optional 1-hop graph traversal adds related items via edges.
 When a session message is ingested, an LLM (Gemini) extracts structured data:
 - Facts, decisions, tasks, events are automatically created
 - Each extracted item gets auto-embedded and dedup-checked
-- Extraction runs async (non-blocking on the message insert)
+- Extraction and derived-item storage are awaited by message ingestion; durable/idempotent recovery remains F06
+
+Extraction and summarization are Gemini-only and currently hardcode `gemini-2.0-flash`, independent of embedding selection. Errors can become empty extraction or null summaries; these generation paths are not certified by readiness or the local transport fixture.
 
 ### Dedup (`services/dedup.ts`)
 
@@ -618,7 +618,7 @@ Two-stage deduplication:
 1. **Syntactic** — pg_trgm trigram similarity ≥ 0.7
 2. **Semantic** — pgvector cosine similarity ≥ 0.92
 
-Duplicates are logged but not inserted. The threshold values are tuned to avoid false positives.
+Detected duplicates are rejected or skipped by the relevant path. This is not a transactional race-proof deduplication guarantee; recoverable/idempotent ingestion remains F06.
 
 ### Decay (`services/decay.ts`)
 
@@ -630,16 +630,18 @@ Memory lifecycle engine:
 
 ### Embedding (`services/embedding/`)
 
-Provider abstraction layer:
-- **Gemini** (default) — `text-embedding-004`, 768 dimensions
-- **OpenAI** — `text-embedding-ada-002`
-- **Ollama** — local models
+The current schema uses **768-dimensional vector columns**:
+- **Gemini** (default) — `gemini-embedding-001`, requesting 768 dimensions. Shape matches the schema; real-provider availability/quality was not accepted by provider-free tests.
+- **OpenAI** — `text-embedding-3-small`, 1536 dimensions. **Incompatible with the current schema**; do not treat this adapter as supported end-to-end until F05.
+- **Ollama** — `nomic-embed-text` by default. Output depends on the model; other dimensions do not fit the schema.
 
-Embeddings are generated on write (facts, decisions, tasks, events, session messages). The provider auto-detects from available API keys.
+The server selects `EMBEDDING_PROVIDER`; it does not automatically switch based on available keys. Embedding spaces are not versioned yet: do not mix providers/models in an existing vector corpus even when dimensions match. Some content updates retain stale embeddings; invalidation also remains F05.
 
 ---
 
 ## Testing
+
+Use disposable databases, not production or shared developer data. The verification runners use rootless Podman, publish no host ports, clear inference credentials for runtime fixtures, and remove owned containers. Use **new dedicated output directories** for each run; `.verification/` is ignored. Package verification uses npm registry access to install dependencies.
 
 ```bash
 # Start server first (tests hit the live API)
@@ -651,6 +653,9 @@ npm test
 # Disposable isolated verification of API/security behavior (rootless Podman)
 node tools/test-isolated.mjs tests/authorization.test.ts tests/key-administration.test.ts
 
+# Explicit synthetic provider transport; not cloud-model acceptance
+node tools/test-isolated.mjs tests/session-ownership.test.ts --provider-fixture
+
 # Actual compiled migration command: rollback, drift, legacy and concurrent-runner checks
 node tools/verify-migrations.mjs .verification/migration-smoke
 
@@ -660,9 +665,15 @@ node tools/verify-package.mjs .verification/package-smoke
 # Production runtime against disposable PostgreSQL; no published host ports
 node tools/verify-runtime.mjs .verification/package-smoke/consumer .verification/runtime-smoke
 
+# Same installed artifact on Node 20
+node tools/verify-runtime.mjs .verification/package-smoke/consumer .verification/runtime-node20 docker.io/library/node:20.20.2-bookworm-slim
+
 # Build and exercise the actual default image command too
 podman build -t localhost/hexmem-smoke .
 node tools/verify-runtime.mjs image:localhost/hexmem-smoke .verification/image-smoke
+
+# Full API compatibility; includes the expected absent-provider failures
+node tools/test-isolated.mjs --output-dir .verification/compatibility-smoke
 
 # Watch mode
 npm run test:watch
@@ -679,17 +690,29 @@ Tests are organized by phase:
 
 ---
 
+### Accepted Checkpoint Evidence
+
+At F04 acceptance:
+- **117/117** authorization/key-administration API tests passed.
+- **3/3** session-ownership transport tests passed separately with the explicit local fixture.
+- **21/21** compiled migration/database-role scenarios passed, including cleanup.
+- Real tarball install, SDK declarations/imports, installed CLI/admin bootstrap, Node 20.20.2/24.15.0 runtimes, and the container's actual default command passed.
+- Build, affected-test typechecks, syntax/diff checks, and separate specification/security and quality/reliability reviews passed.
+- Full provider-free API compatibility: **198 total — 191 passed, 4 inherited absent-provider failures, 3 transport skips**. The three skips passed in the separate fixture run. The failures are extraction, summarization, and API/SDK semantic-search cases; this is not a green full-suite or real-provider acceptance claim.
+
+No deterministic GitHub Actions pipeline has been established yet (F13). Deployment-role provisioning, live deployment, and transport fault injection at COMMIT are not claimed. See [REMEDIATION.md](REMEDIATION.md) for reproduction and acceptance details.
+
 ## Adding New Features
 
 ### Adding a New Memory Type
 
 1. **Migration** — Create `migrations/NNN_<name>.sql` with the table (include `embedding vector(768)`, `decay_status`, `agent_id`)
 2. **Route** — Add CRUD handlers in `src/routes/memory.ts` or a new route file
-3. **Register** — Wire the route in `src/server.ts`
+3. **Register and authorize** — Wire the route in `src/app.ts` and add an explicit access policy in `src/services/authorization.ts`
 4. **Recall config** — Add the table to `RECALL_TABLES` in `src/routes/recall.ts`
 5. **CLI** — Add the type to `src/cli.ts` store/recall commands
 6. **SDK** — Add `store<Type>()` method in `sdk/client.ts`
-8. **Test** — Add tests in `tests/`
+7. **Test** — Add REST/public-client regression tests in `tests/`
 
 ### Adding a New Embedding Provider
 
