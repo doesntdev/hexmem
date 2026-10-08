@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { query } from '../db/connection.js';
 import { getEmbeddingProvider } from '../server.js';
 import { checkDuplicate } from '../services/dedup.js';
+import { deleteOwnedMemory } from '../services/deletion.js';
 
 /**
  * CRUD routes for all structured memory types:
@@ -75,12 +76,7 @@ export async function memoryRoutes(app: FastifyInstance): Promise<void> {
         return reply.send(rows[0]);
     });
 
-    app.delete('/api/v1/facts/:id', async (request, reply) => {
-        const { id } = request.params as { id: string };
-        const { rows } = await query('DELETE FROM facts WHERE id = $1 RETURNING id', [id]);
-        if (rows.length === 0) return reply.code(404).send({ error: 'Fact not found' });
-        return reply.code(204).send();
-    });
+    app.delete('/api/v1/facts/:id', (request, reply) => deleteOwnedMemory('facts', request, reply));
 
     // ====================== DECISIONS ======================
 
@@ -127,12 +123,7 @@ export async function memoryRoutes(app: FastifyInstance): Promise<void> {
         return reply.send(rows[0]);
     });
 
-    app.delete('/api/v1/decisions/:id', async (request, reply) => {
-        const { id } = request.params as { id: string };
-        const { rows } = await query('DELETE FROM decisions WHERE id = $1 RETURNING id', [id]);
-        if (rows.length === 0) return reply.code(404).send({ error: 'Decision not found' });
-        return reply.code(204).send();
-    });
+    app.delete('/api/v1/decisions/:id', (request, reply) => deleteOwnedMemory('decisions', request, reply));
 
     // ====================== TASKS ======================
 
@@ -200,12 +191,7 @@ export async function memoryRoutes(app: FastifyInstance): Promise<void> {
         return reply.send(rows[0]);
     });
 
-    app.delete('/api/v1/tasks/:id', async (request, reply) => {
-        const { id } = request.params as { id: string };
-        const { rows } = await query('DELETE FROM tasks WHERE id = $1 RETURNING id', [id]);
-        if (rows.length === 0) return reply.code(404).send({ error: 'Task not found' });
-        return reply.code(204).send();
-    });
+    app.delete('/api/v1/tasks/:id', (request, reply) => deleteOwnedMemory('tasks', request, reply));
 
     // ====================== EVENTS ======================
 
@@ -253,12 +239,7 @@ export async function memoryRoutes(app: FastifyInstance): Promise<void> {
         return reply.send(rows[0]);
     });
 
-    app.delete('/api/v1/events/:id', async (request, reply) => {
-        const { id } = request.params as { id: string };
-        const { rows } = await query('DELETE FROM events WHERE id = $1 RETURNING id', [id]);
-        if (rows.length === 0) return reply.code(404).send({ error: 'Event not found' });
-        return reply.code(204).send();
-    });
+    app.delete('/api/v1/events/:id', (request, reply) => deleteOwnedMemory('events', request, reply));
 
     // ====================== PROJECTS ======================
 
@@ -304,8 +285,8 @@ export async function memoryRoutes(app: FastifyInstance): Promise<void> {
         if (rows.length === 0) return reply.code(404).send({ error: 'Project not found' });
         // Get associated tasks
         const { rows: tasks } = await query(
-            'SELECT id, title, status, priority FROM tasks WHERE project_id = $1 ORDER BY priority DESC',
-            [id]
+            'SELECT id, title, status, priority FROM tasks WHERE project_id = $1 AND agent_id = $2 ORDER BY priority DESC',
+            [id, rows[0].agent_id]
         );
         return reply.send({ ...rows[0], tasks });
     });
@@ -327,12 +308,7 @@ export async function memoryRoutes(app: FastifyInstance): Promise<void> {
         return reply.send(rows[0]);
     });
 
-    app.delete('/api/v1/projects/:id', async (request, reply) => {
-        const { id } = request.params as { id: string };
-        const { rows } = await query('DELETE FROM projects WHERE id = $1 RETURNING id', [id]);
-        if (rows.length === 0) return reply.code(404).send({ error: 'Project not found' });
-        return reply.code(204).send();
-    });
+    app.delete('/api/v1/projects/:id', (request, reply) => deleteOwnedMemory('projects', request, reply));
 
     // ====================== DECAY STATUS ======================
 

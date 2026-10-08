@@ -41,12 +41,15 @@ export async function keyRoutes(app: FastifyInstance): Promise<void> {
     });
 
     // GET /api/v1/keys — list keys (metadata only, never the full key)
-    app.get('/api/v1/keys', async (_request, reply) => {
+    app.get('/api/v1/keys', async (request, reply) => {
+        const { agent_id } = request.query as { agent_id?: string };
         const { rows } = await query(
             `SELECT id, key_prefix, name, agent_id, permissions, rate_limit,
               expires_at, last_used_at, created_at, revoked_at
        FROM api_keys
-       ORDER BY created_at DESC`
+       ${agent_id ? 'WHERE agent_id = $1' : ''}
+       ORDER BY created_at DESC`,
+            agent_id ? [agent_id] : [],
         );
         return reply.send({ keys: rows, total: rows.length });
     });

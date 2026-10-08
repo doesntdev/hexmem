@@ -4,6 +4,7 @@ import { getAuth } from '../services/auth.js';
 import { getEmbeddingProvider } from '../server.js';
 import { extractFromMessage } from '../services/extraction.js';
 import { summarizeSession } from '../services/summarizer.js';
+import { OWNED_SESSION_MESSAGE_SQL } from '../services/session-ownership.js';
 import type { Session, SessionMessage } from '../types/index.js';
 
 export async function sessionRoutes(app: FastifyInstance): Promise<void> {
@@ -91,7 +92,7 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
         }
 
         const { rows: countRows } = await query<{ count: string }>(
-            'SELECT COUNT(*) as count FROM session_messages WHERE session_id = $1',
+            `SELECT COUNT(*) as count FROM session_messages WHERE session_id = $1 AND ${OWNED_SESSION_MESSAGE_SQL}`,
             [id]
         );
 
@@ -153,7 +154,7 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
         // Get recent context for better extraction
         const { rows: recentMsgs } = await query<{ role: string; content: string }>(
             `SELECT role, content FROM session_messages
-       WHERE session_id = $1 AND id != $2
+       WHERE session_id = $1 AND id != $2 AND ${OWNED_SESSION_MESSAGE_SQL}
        ORDER BY created_at DESC LIMIT 4`,
             [sessionId, message.id]
         );
@@ -188,7 +189,7 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
         const { rows } = await query<SessionMessage>(
             `SELECT id, session_id, agent_id, role, content, metadata, created_at
        FROM session_messages
-       WHERE session_id = $1
+       WHERE session_id = $1 AND ${OWNED_SESSION_MESSAGE_SQL}
        ORDER BY created_at ASC
        LIMIT $2 OFFSET $3`,
             [sessionId, lim, off]

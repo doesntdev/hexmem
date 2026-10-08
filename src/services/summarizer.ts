@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { getConfig } from '../config.js';
 import { query } from '../db/connection.js';
+import { OWNED_SESSION_MESSAGE_SQL } from './session-ownership.js';
 
 const SUMMARY_MODEL = 'gemini-2.0-flash';
 
@@ -25,7 +26,7 @@ export async function summarizeSession(sessionId: string): Promise<string | null
     // Fetch session messages
     const { rows: messages } = await query<{ role: string; content: string }>(
         `SELECT role, content FROM session_messages
-     WHERE session_id = $1
+     WHERE session_id = $1 AND ${OWNED_SESSION_MESSAGE_SQL}
      ORDER BY created_at ASC`,
         [sessionId]
     );

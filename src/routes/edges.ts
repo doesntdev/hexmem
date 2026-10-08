@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { query } from '../db/connection.js';
+import { OWNED_EDGE_SQL } from '../services/memory-nodes.js';
 
 /**
  * Memory edge routes — manual CRUD for the relationship graph.
@@ -25,10 +26,12 @@ export async function edgeRoutes(app: FastifyInstance): Promise<void> {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (source_type, source_id, target_type, target_id, relation) DO UPDATE
            SET weight = EXCLUDED.weight, metadata = EXCLUDED.metadata
+           WHERE memory_edges.agent_id = EXCLUDED.agent_id
          RETURNING *`,
                 [agent_id, source_type, source_id, target_type, target_id, relation,
                     weight ?? 1.0, metadata || {}]
             );
+            if (rows.length === 0) return reply.code(404).send({ error: 'Edge not found' });
             return reply.code(201).send(rows[0]);
         } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
@@ -46,7 +49,7 @@ export async function edgeRoutes(app: FastifyInstance): Promise<void> {
         const lim = Math.min(parseInt(limit || '50', 10), 100);
         const off = parseInt(offset || '0', 10);
 
-        let sql = 'SELECT * FROM memory_edges WHERE 1=1';
+        let sql = `SELECT * FROM memory_edges WHERE ${OWNED_EDGE_SQL}`;
         const params: unknown[] = [];
         let idx = 1;
         if (agent_id) { sql += ` AND agent_id = $${idx++}`; params.push(agent_id); }
@@ -74,14 +77,14 @@ export async function edgeRoutes(app: FastifyInstance): Promise<void> {
         // Get outgoing edges
         const { rows: outgoing } = await query(
             `SELECT *, 'outgoing' as direction FROM memory_edges
-       WHERE source_type = $1 AND source_id = $2 ${agentFilter}`,
+       WHERE source_type = $1 AND source_id = $2 ${agentFilter} AND ${OWNED_EDGE_SQL}`,
             params
         );
 
         // Get incoming edges
         const { rows: incoming } = await query(
             `SELECT *, 'incoming' as direction FROM memory_edges
-       WHERE target_type = $1 AND target_id = $2 ${agentFilter}`,
+       WHERE target_type = $1 AND target_id = $2 ${agentFilter} AND ${OWNED_EDGE_SQL}`,
             params
         );
 

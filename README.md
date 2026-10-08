@@ -295,7 +295,9 @@ const tools = getOpenClawTools(mem);
 
 ## API Reference
 
-All endpoints require `Authorization: Bearer <api_key>` except `/health`.
+All endpoints require `Authorization: Bearer <key>` except `/health`.
+
+Agent-scoped keys can access only their own agent and records. Omitting an agent filter on a list resolves to the key's scope; an explicit foreign scope is rejected with 403, and foreign resource IDs return 404. `read` permits reads, search and recall; `write` permits data changes. `admin` satisfies read/write but does not widen an agent-scoped key. Creating agents requires a global administrator. New API routes are denied until an explicit access policy is registered.
 
 ### Agents
 

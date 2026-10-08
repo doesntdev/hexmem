@@ -4,6 +4,7 @@ import { getConfig } from './config.js';
 import { checkConnection, closePool } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
 import { authMiddleware } from './services/auth.js';
+import { authorizeApiRequest } from './services/authorization.js';
 import { createEmbeddingProvider } from './services/embedding/index.js';
 import { agentRoutes } from './routes/agents.js';
 import { keyRoutes } from './routes/keys.js';
@@ -62,6 +63,9 @@ async function main(): Promise<void> {
         if (!request.url.startsWith('/api/')) return;
         await authMiddleware(request, reply);
     });
+
+    // Scope and operation authorization runs after parsing but before handlers.
+    app.addHook('preHandler', authorizeApiRequest);
 
     // Query logging plugin
     await app.register(queryLogPlugin);

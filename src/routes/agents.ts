@@ -43,9 +43,12 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
     });
 
     // GET /api/v1/agents — list agents
-    app.get('/api/v1/agents', async (_request, reply) => {
+    app.get('/api/v1/agents', async (request, reply) => {
+        const { agent_id } = request.query as { agent_id?: string };
         const { rows } = await query<Agent>(
-            'SELECT * FROM agents ORDER BY created_at ASC'
+            agent_id ? 'SELECT * FROM agents WHERE id = $1 ORDER BY created_at ASC'
+                : 'SELECT * FROM agents ORDER BY created_at ASC',
+            agent_id ? [agent_id] : [],
         );
         return reply.send({ agents: rows, total: rows.length });
     });

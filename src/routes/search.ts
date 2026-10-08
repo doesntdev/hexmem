@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { query } from '../db/connection.js';
 import { getEmbeddingProvider } from '../server.js';
+import { OWNED_SESSION_MESSAGE_SQL } from '../services/session-ownership.js';
 
 interface SearchResult {
     id: string;
@@ -64,6 +65,7 @@ export async function searchRoutes(app: FastifyInstance): Promise<void> {
                 1 - (embedding <=> $1::vector) as similarity
          FROM session_messages
          WHERE agent_id = $2
+           AND ${OWNED_SESSION_MESSAGE_SQL}
            AND embedding IS NOT NULL
            AND decay_status = 'active'
            AND 1 - (embedding <=> $1::vector) > $3

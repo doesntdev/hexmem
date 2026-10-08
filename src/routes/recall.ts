@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { query } from '../db/connection.js';
 import { getEmbeddingProvider } from '../server.js';
+import { OWNED_EDGE_SQL } from '../services/memory-nodes.js';
+import { OWNED_SESSION_MESSAGE_SQL } from '../services/session-ownership.js';
 
 /**
  * Unified `recall` endpoint — hybrid retrieval with:
@@ -72,6 +74,7 @@ export async function recallRoutes(app: FastifyInstance): Promise<void> {
         );
 
         for (const { table, type, contentCol, timeCol } of tablesToSearch) {
+            const eligibility = table === 'session_messages' ? `AND ${OWNED_SESSION_MESSAGE_SQL}` : '';
             // Semantic search
             if (queryEmbedding) {
                 const { rows: semanticRows } = await query<{
@@ -85,6 +88,7 @@ export async function recallRoutes(app: FastifyInstance): Promise<void> {
            WHERE agent_id = $2
              AND embedding IS NOT NULL
              AND decay_status = 'active'
+             ${eligibility}
            ORDER BY embedding <=> $1::vector
            LIMIT $3`,
                     [queryEmbedding, agent_id, limit]
@@ -118,6 +122,7 @@ export async function recallRoutes(app: FastifyInstance): Promise<void> {
            FROM ${table}
            WHERE agent_id = $2
              AND decay_status = 'active'
+             ${eligibility}
              AND similarity(${contentCol}, $1) > 0.1
            ORDER BY sim DESC
            LIMIT $3`,
@@ -205,11 +210,11 @@ async function getRelatedItems(
     }>(
         `SELECT 'outgoing' as direction, target_type as related_type, target_id as related_id, relation, weight
      FROM memory_edges
-     WHERE source_type = $1 AND source_id = $2 AND agent_id = $3
+     WHERE source_type = $1 AND source_id = $2 AND agent_id = $3 AND ${OWNED_EDGE_SQL}
      UNION ALL
      SELECT 'incoming' as direction, source_type as related_type, source_id as related_id, relation, weight
      FROM memory_edges
-     WHERE target_type = $1 AND target_id = $2 AND agent_id = $3`,
+     WHERE target_type = $1 AND target_id = $2 AND agent_id = $3 AND ${OWNED_EDGE_SQL}`,
         [itemType, itemId, agentId]
     );
 
@@ -223,8 +228,8 @@ async function getRelatedItems(
 
         const { rows } = await query<{ id: string; content: string; created_at: string }>(
             `SELECT id, ${tableConfig.contentCol} as content, ${tableConfig.timeCol} as created_at
-       FROM ${tableConfig.table} WHERE id = $1`,
-            [edge.related_id]
+       FROM ${tableConfig.table} WHERE id = $1 AND agent_id = $2`,
+            [edge.related_id, agentId]
         );
 
         if (rows.length > 0) {
