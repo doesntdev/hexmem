@@ -1,0 +1,15 @@
+# Build context is a portable-source allowlist, never developer secrets/state.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/
+!src/**
+!sdk/
+!sdk/**
+!migrations/
+!migrations/*.sql
+!tools/
+!tools/build.mjs
+!Dockerfile
+!LICENSE

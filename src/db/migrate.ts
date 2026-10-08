@@ -1,7 +1,8 @@
 import { readdir, readFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { query } from './connection.js';
+import { query, closePool } from './connection.js';
+import { isMainModule } from '../runtime.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, '..', '..', 'migrations');
@@ -60,12 +61,12 @@ export async function runMigrations(): Promise<string[]> {
     return newlyApplied;
 }
 
-// Run directly: tsx src/db/migrate.ts
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^file:\/\//, ''))) {
+// Direct source/compiled invocation only; importing this module has no effects.
+if (isMainModule(import.meta.url)) {
     runMigrations()
-        .then(() => process.exit(0))
-        .catch((err) => {
-            console.error(err);
-            process.exit(1);
-        });
+        .catch(() => {
+            console.error('Migration command failed. Check configuration and database readiness.');
+            process.exitCode = 1;
+        })
+        .finally(closePool);
 }

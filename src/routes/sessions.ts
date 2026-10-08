@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { query } from '../db/connection.js';
 import { getAuth } from '../services/auth.js';
-import { getEmbeddingProvider } from '../server.js';
+import { getEmbeddingProvider } from '../services/embedding/runtime.js';
 import { extractFromMessage } from '../services/extraction.js';
 import { summarizeSession } from '../services/summarizer.js';
 import { OWNED_SESSION_MESSAGE_SQL } from '../services/session-ownership.js';

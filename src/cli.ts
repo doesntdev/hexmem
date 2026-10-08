@@ -15,6 +15,7 @@
  */
 
 import { HexMem, HexMemError } from '../sdk/index.js';
+import { isMainModule } from './runtime.js';
 
 // ---- Config ----
 
@@ -347,4 +348,9 @@ async function main() {
     }
 }
 
-main();
+if (isMainModule(import.meta.url)) {
+    main().catch(() => {
+        console.error('HexMem CLI command failed. Check API connectivity and configuration.');
+        process.exitCode = 1;
+    });
+}

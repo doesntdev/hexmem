@@ -8,14 +8,30 @@
     "node": ">=20.0.0"
   },
   "bin": {
-    "hexmem": "./src/cli.ts"
+    "hexmem": "./dist/src/cli.js",
+    "hexmem-admin": "./dist/src/admin.js"
   },
+  "main": "./dist/sdk/index.js",
+  "types": "./dist/sdk/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/sdk/index.d.ts",
+      "import": "./dist/sdk/index.js"
+    },
+    "./sdk": {
+      "types": "./dist/sdk/index.d.ts",
+      "import": "./dist/sdk/index.js"
+    }
+  },
+  "files": ["dist/", "LICENSE", "README.md"],
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "start": "node dist/server.js",
-    "build": "tsc",
-    "cli": "tsx src/cli.ts",
-    "migrate": "tsx src/db/migrate.ts",
+    "start": "node dist/src/server.js",
+    "build": "node tools/build.mjs",
+    "prepack": "npm run build",
+    "cli": "node dist/src/cli.js",
+    "migrate": "node dist/src/db/migrate.js",
+    "bootstrap-admin": "node dist/src/admin.js bootstrap",
     "test": "vitest run",
     "test:watch": "vitest"
   },

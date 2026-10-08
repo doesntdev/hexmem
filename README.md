@@ -96,6 +96,38 @@ curl http://localhost:3400/health
 # → {"status":"ok"}
 ```
 
+### Production Build and First Administrator
+
+For a source checkout (Node 20+):
+
+```bash
+npm ci
+npm run build
+export NODE_ENV=production
+# Set DATABASE_URL through your operator-managed environment; never paste credentials into chat.
+npm run migrate
+mkdir -p "$HOME/.config/hexmem"
+chmod 700 "$HOME/.config/hexmem"
+npm run bootstrap-admin -- --output "$HOME/.config/hexmem/admin.key"
+npm start
+```
+
+The build emits `dist/src/` and `dist/sdk/`, including **all migration assets under `dist/migrations/`**. `npm start` runs the compiled service; it does not require TypeScript, tsx or development logging packages at runtime. `npm run dev` remains the source-development path.
+
+The explicit local bootstrap requires trusted database/operator access and POSIX private-file permissions. It creates the first unscoped administrator only when no active global admin exists, serializes concurrent attempts, and writes the generated key to a **new mode-0600 file**, never stdout. Existing files/symlinks are refused; no anonymous HTTP bootstrap exists. Use the file through a secret manager or protected environment to authenticate administrative clients. Do not commit or share it. If a COMMIT transport result is uncertain, the private file is retained: inspect database key metadata before retrying rather than assuming failure or deleting it.
+
+For an installed npm artifact, the SDK exports are `hexmem` and `hexmem/sdk`, and the installed executables are `hexmem` and `hexmem-admin`:
+
+```typescript
+import { HexMem } from 'hexmem';
+```
+
+Build/pack from source with `npm pack`; prepack performs a clean compile and copies migration assets. Installing the tarball requires only production dependencies. Imports do not bind ports, apply migrations, or schedule jobs. Run the installed administrator executable as `hexmem-admin bootstrap --output <new-private-file>` after migrations.
+
+Build the production container with `podman build -t hexmem .` (Docker works with the same Dockerfile). It includes the compiled server, SDK, CLI, bootstrap and migration assets, defaults to `NODE_ENV=production`, and runs as the unprivileged `node` user. Supply a protected `DATABASE_URL` and expose the service only on an explicitly authorized network. Container bootstrap can run the same `node dist/src/admin.js bootstrap --output <mounted-private-path>` operator command before ordinary service startup.
+
+These delivery checks are not full production-security signoff. Dependency refresh, enforced quotas, provider compatibility, and migration concurrency/checksums are separate remediation checkpoints. Do not run concurrent migration-capable replicas before the migration-safety work is complete.
+
 ---
 
 ## OpenClaw Integration
@@ -367,7 +399,7 @@ Issuance fields:
 - `rate_limit`: integer from 1 to 2147483647; default 1000. This is validated policy metadata, not yet an enforced request quota.
 - `expires_at`: future, calendar-valid RFC3339 timestamp with a timezone and optional millisecond precision; omitted or `null` means no expiry.
 
-Malformed fields return 400 without issuing a key; a missing agent returns 404. Revoked, expired, or malformed legacy permission sets return 401. Key management is not anonymously bootstrapped: the development bypass works only in development. A production admin-bootstrap mechanism is a separate delivery requirement. Existing credentials are not automatically revoked; audit previously issued global/admin keys before exposing the service.
+Malformed fields return 400 without issuing a key; a missing agent returns 404. Revoked, expired, or malformed legacy permission sets return 401. Key management is not anonymously bootstrapped: the development bypass works only in development; production uses the explicit local `hexmem-admin bootstrap` operator command. Existing credentials are not automatically revoked; audit previously issued global/admin keys before exposing the service.
 
 ### System
 
@@ -597,8 +629,21 @@ Embeddings are generated on write (facts, decisions, tasks, events, session mess
 # Start server first (tests hit the live API)
 npm run dev
 
-# Run all tests (78 tests, ~20s)
+# Run all existing API tests against an explicitly started development server
 npm test
+
+# Disposable isolated verification of API/security behavior (rootless Podman)
+node tools/test-isolated.mjs tests/authorization.test.ts tests/key-administration.test.ts
+
+# Actual tarball install, CLI and public SDK/type declaration verification
+node tools/verify-package.mjs .verification/package-smoke
+
+# Production runtime against disposable PostgreSQL; no published host ports
+node tools/verify-runtime.mjs .verification/package-smoke/consumer .verification/runtime-smoke
+
+# Build and exercise the actual default image command too
+podman build -t localhost/hexmem-smoke .
+node tools/verify-runtime.mjs image:localhost/hexmem-smoke .verification/image-smoke
 
 # Watch mode
 npm run test:watch

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { query } from '../db/connection.js';
-import { getEmbeddingProvider } from '../server.js';
+import { getEmbeddingProvider } from '../services/embedding/runtime.js';
 import { OWNED_SESSION_MESSAGE_SQL } from '../services/session-ownership.js';
 
 interface SearchResult {

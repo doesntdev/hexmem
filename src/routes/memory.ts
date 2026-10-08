@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { query } from '../db/connection.js';
-import { getEmbeddingProvider } from '../server.js';
+import { getEmbeddingProvider } from '../services/embedding/runtime.js';
 import { checkDuplicate } from '../services/dedup.js';
 import { deleteOwnedMemory } from '../services/deletion.js';
 

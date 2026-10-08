@@ -1,5 +1,5 @@
 import { query } from '../db/connection.js';
-import { getEmbeddingProvider } from '../server.js';
+import { getEmbeddingProvider } from './embedding/runtime.js';
 
 /**
  * SimHash-based duplicate detection for structured memory items.
