@@ -1,0 +1,70 @@
+use crate::{
+    mcp,
+    tools::{Session, catalog},
+};
+use clap::Parser;
+use hexmem::{Config, Engine, Error, Result, Rights};
+use std::{
+    io::{self, Read},
+    path::PathBuf,
+};
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "HexMem, preserve understanding.",
+    after_help = "Commands: init, mcp, tools, remember, revise, search, recall, resolve, explain, inspect, link, context, expand. Tool commands accept one JSON object on stdin."
+)]
+struct Options {
+    /// Host-controlled data directory. Must be private on Unix.
+    #[arg(long)]
+    root: PathBuf,
+    /// One project per session, never chosen by tool input.
+    #[arg(long)]
+    scope: String,
+    operation: String,
+}
+
+pub async fn run() -> Result<()> {
+    let options = Options::parse();
+    let scope = options.scope;
+    if scope.trim().is_empty() || scope.len() > 256 {
+        return Err(Error::Invalid("invalid scope"));
+    }
+    if options.operation == "tools" {
+        println!("{}", catalog());
+        return Ok(());
+    }
+    if options.operation != "init" && !options.root.join("hexmem.db").is_file() {
+        return Err(Error::Invalid("run init first"));
+    }
+    let engine = Engine::open(Config::new(options.root)).await?;
+    let actor = engine.principal("local-agent")?;
+    if options.operation == "init" {
+        engine
+            .set_grant(&engine.owner(), &scope, &actor, Rights::WRITE)
+            .await?;
+        println!("{}", serde_json::json!({"initialized":true,"scope":scope}));
+        return Ok(());
+    }
+    let session = Session {
+        engine,
+        actor,
+        scope,
+    };
+    if options.operation == "mcp" {
+        return mcp::serve(&session).await;
+    }
+    let mut bytes = Vec::new();
+    io::stdin()
+        .lock()
+        .take(mcp::MAX_FRAME + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > mcp::MAX_FRAME {
+        return Err(Error::Invalid("request too large"));
+    }
+    let args =
+        serde_json::from_slice(&bytes).map_err(|_| Error::Invalid("expected JSON on stdin"))?;
+    println!("{}", session.call(&options.operation, args).await?);
+    Ok(())
+}

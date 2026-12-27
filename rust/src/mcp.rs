@@ -1,0 +1,97 @@
+//! Local MCP tools transport. One request at a time; no HTTP listener or sampling.
+use crate::tools::{Session, catalog};
+use hexmem::{Error, Result};
+use serde_json::{Value, json};
+use std::io::{self, BufRead, Read, Write};
+
+pub const MAX_FRAME: u64 = 20 * 1024 * 1024;
+const VERSION: &str = "2025-06-18";
+#[derive(PartialEq)]
+enum Phase {
+    New,
+    Negotiating,
+    Ready,
+}
+fn failure(id: &Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+}
+async fn handle(session: &Session, phase: &mut Phase, v: Value) -> Option<Value> {
+    if v["jsonrpc"] != "2.0" || !v["method"].is_string() {
+        return Some(failure(&Value::Null, -32600, "Invalid Request"));
+    }
+    let method = v["method"].as_str()?;
+    // Never dispatch a mutating request sent as an unacknowledged notification.
+    let Some(id) = v.get("id") else {
+        if method == "notifications/initialized" && *phase == Phase::Negotiating {
+            *phase = Phase::Ready;
+        }
+        return None;
+    };
+    if !(id.is_string() || id.is_i64() || id.is_u64()) {
+        return Some(failure(&Value::Null, -32600, "Invalid request id"));
+    }
+    let params = &v["params"];
+    let result = match method {
+        "ping" => json!({}),
+        "initialize" if *phase == Phase::New => {
+            if !params["protocolVersion"].is_string()
+                || !params["capabilities"].is_object()
+                || !params["clientInfo"].is_object()
+            {
+                return Some(failure(id, -32602, "Invalid initialize parameters"));
+            }
+            *phase = Phase::Negotiating;
+            json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"hexmem","version":env!("CARGO_PKG_VERSION")}})
+        }
+        _ if *phase != Phase::Ready => {
+            return Some(failure(id, -32600, "Initialize the session first"));
+        }
+        "tools/list" => catalog(),
+        "tools/call" => {
+            let Some(name) = params["name"].as_str() else {
+                return Some(failure(id, -32602, "Missing tool name"));
+            };
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            match session.call(name, args).await {
+                Ok(data) => {
+                    json!({"isError":false,"content":[{"type":"text","text":data.to_string()}]})
+                }
+                Err(e) => json!({"isError":true,"content":[{"type":"text","text":e.to_string()}]}),
+            }
+        }
+        _ => return Some(failure(id, -32601, "Method not found")),
+    };
+    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
+
+pub async fn serve(session: &Session) -> Result<()> {
+    let mut phase = Phase::New;
+    let mut input = io::stdin().lock();
+    let mut frame = Vec::new();
+    loop {
+        frame.clear();
+        if input
+            .by_ref()
+            .take(MAX_FRAME + 1)
+            .read_until(b'\n', &mut frame)?
+            == 0
+        {
+            return Ok(());
+        }
+        if frame.len() as u64 > MAX_FRAME {
+            return Err(Error::Invalid("request too large"));
+        }
+        let response = match serde_json::from_slice(&frame) {
+            Ok(value) => handle(session, &mut phase, value).await,
+            Err(_) => Some(failure(&Value::Null, -32700, "Parse error")),
+        };
+        if let Some(message) = response {
+            let mut out = io::stdout().lock();
+            writeln!(out, "{message}")?;
+            out.flush()?;
+        }
+    }
+}
