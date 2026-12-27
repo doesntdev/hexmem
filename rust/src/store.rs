@@ -52,6 +52,7 @@ pub(crate) async fn one(db: &Connection, sql: &str, args: impl IntoParams) -> Re
 /// A connection belongs to a single operation; cancelled transactions are never reused.
 pub struct Engine {
     db: Database,
+    pub(crate) index: std::sync::Arc<dyn crate::IndexFactory>,
     pub(crate) hot: crate::cache::Hot,
     pub(crate) segments: crate::segments::Pool,
     pub(crate) reasons: crate::reason_index::Reasons,
@@ -151,6 +152,7 @@ impl Engine {
         let engine = Self {
             db,
             root: config.root,
+            index: config.index,
             reads: Default::default(),
             hot: Default::default(),
             segments: Default::default(),

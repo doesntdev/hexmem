@@ -4,13 +4,13 @@ use crate::{
     Actor, Address, Coverage, Engine, Error, Generation, Hit, Ref, Result, Rights, SemanticPage,
     vector,
 };
+use crate::{CandidateIndex, IndexFactory};
 use std::{
     collections::VecDeque,
     path::Path,
     sync::{Arc, Mutex, atomic::Ordering},
 };
 use turso::Connection;
-use vecstore::{Distance, store::hnsw_backend::HnswBackend};
 
 const ROWS: usize = 128;
 const WINDOWS: usize = 4;
@@ -113,35 +113,38 @@ async fn members(db: &Connection, g: &Generation, query: &[f32]) -> Result<Manif
 struct Loaded {
     generation: String,
     items: Vec<Entry>,
-    index: HnswBackend,
+    index: Box<dyn CandidateIndex>,
 }
 impl Loaded {
-    fn build(g: &Generation, root: &Path, items: &[Entry]) -> Result<Self> {
-        let mut index = HnswBackend::new(g.space.dimensions, Distance::Cosine)
-            .map_err(|_| Error::Unavailable)?;
-        for (i, item) in items.iter().enumerate() {
-            let value = vector::read(root, &item.blob, &item.digest, &g.space)?;
-            index
-                .insert(i.to_string(), &value)
-                .map_err(|_| Error::Unavailable)?;
-        }
+    fn build(
+        factory: &dyn IndexFactory,
+        g: &Generation,
+        root: &Path,
+        items: &[Entry],
+    ) -> Result<Self> {
+        let vectors = items
+            .iter()
+            .map(|item| vector::read(root, &item.blob, &item.digest, &g.space))
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             generation: g.id.clone(),
             items: items.to_vec(),
-            index,
+            index: factory.build(vectors)?,
         })
     }
     fn candidates(&self, query: &[f32], limit: usize, out: &mut Vec<Hit>) -> Result<()> {
-        for (key, distance) in self.index.search(query, limit.min(self.items.len())) {
-            let i = key.parse::<usize>().map_err(|_| Error::Integrity)?;
+        let bound = limit.min(self.items.len());
+        let results = self.index.search(query, bound)?;
+        if results.len() > bound {
+            return Err(Error::Integrity);
+        }
+        let mut seen = [false; ROWS];
+        for (i, score) in results {
             let reference = self.items.get(i).ok_or(Error::Integrity)?.reference.clone();
-            if !distance.is_finite() {
+            if !(-1.0..=1.0).contains(&score) || std::mem::replace(&mut seen[i], true) {
                 return Err(Error::Integrity);
             }
-            out.push(Hit {
-                reference,
-                score: (1. - distance).clamp(-1., 1.),
-            });
+            out.push(Hit { reference, score });
         }
         Ok(())
     }
@@ -214,6 +217,7 @@ impl Engine {
         };
         let root = self.root.clone();
         let build_gen = g.clone();
+        let factory = Arc::clone(&self.index);
         let q = query.clone();
         let (hits, loaded) = tokio::task::spawn_blocking(move || -> Result<_> {
             let mut hits = vec![];
@@ -222,7 +226,12 @@ impl Engine {
                 match window {
                     Window::Ready(segment) => segment.candidates(&q, limit, &mut hits)?,
                     Window::Cold(entries) => {
-                        let seg = Arc::new(Loaded::build(&build_gen, &root, &entries)?);
+                        let seg = Arc::new(Loaded::build(
+                            factory.as_ref(),
+                            &build_gen,
+                            &root,
+                            &entries,
+                        )?);
                         seg.candidates(&q, limit, &mut hits)?;
                         loaded.push(seg);
                     }

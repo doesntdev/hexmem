@@ -35,8 +35,10 @@ mod portable;
 pub use cache::ReadStats;
 mod reason_index;
 pub use reason_index::Project;
+mod adapter;
 mod archive;
 mod segments;
+pub use adapter::{CandidateIndex, IndexFactory, VecStoreIndex};
 mod store;
 
 pub use history::AsOf;

@@ -4,10 +4,19 @@ use std::{ops::Range, path::PathBuf};
 #[derive(Clone)]
 pub struct Config {
     pub(crate) root: PathBuf,
+    pub(crate) index: std::sync::Arc<dyn crate::IndexFactory>,
 }
 impl Config {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            index: std::sync::Arc::new(crate::VecStoreIndex),
+        }
+    }
+    #[must_use]
+    pub fn with_index(mut self, provider: impl crate::IndexFactory + 'static) -> Self {
+        self.index = std::sync::Arc::new(provider);
+        self
     }
 }
 
