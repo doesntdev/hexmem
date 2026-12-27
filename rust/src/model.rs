@@ -1,0 +1,109 @@
+use serde::{Deserialize, Serialize};
+use std::{ops::Range, path::PathBuf};
+
+#[derive(Clone)]
+pub struct Config {
+    pub(crate) root: PathBuf,
+}
+impl Config {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Address {
+    pub scope: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ref {
+    pub address: Address,
+    pub revision: i64,
+}
+
+/// Every revision has one source, addressed by the same immutable reference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Span {
+    pub source: Ref,
+    pub digest: String,
+    pub bytes: Range<usize>,
+}
+
+/// The caller supplies a stable key for one intent, including across lost replies.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    pub scope: String,
+    pub key: String,
+    pub statement: String,
+    pub origin: String,
+    pub source: String,
+    /// Explicit evidence, never a guessed reason. Half-open UTF-8 byte offsets.
+    pub rationale: Option<Range<usize>>,
+    /// Unix microseconds. Defaults to the commit clock; no scheduled edits.
+    pub effective_from: Option<i64>,
+}
+impl Command {
+    pub(crate) fn validate(&self) -> crate::Result<()> {
+        for (s, max) in [
+            (&self.scope, 256),
+            (&self.key, 256),
+            (&self.statement, 65536),
+            (&self.origin, 4096),
+            (&self.source, 16 * 1024 * 1024),
+        ] {
+            if s.trim().is_empty() || s.contains('\0') || s.len() > max {
+                return Err(crate::Error::Invalid("invalid text length or embedded NUL"));
+            }
+        }
+        if let Some(range) = &self.rationale
+            && self
+                .source
+                .get(range.clone())
+                .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(crate::Error::Invalid(
+                "expected a nonempty UTF-8 source span",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Receipt {
+    pub reference: Ref,
+    pub key: String,
+    pub indexing: Indexing,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Indexing {
+    Pending,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Record {
+    pub reference: Ref,
+    pub statement: String,
+    pub author: String,
+    pub recorded_at: i64,
+    pub effective_from: i64,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Reason {
+    Unknown,
+    Documented { quote: String, citation: Span },
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Packet {
+    pub record: Record,
+    pub origin: String,
+    pub reason: Reason,
+}

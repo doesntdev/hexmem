@@ -1,0 +1,123 @@
+use crate::{Engine, Error, Result};
+use turso::Connection;
+use uuid::Uuid;
+
+/// Minted by the trusted host only. Never deserialize an Actor from a request.
+#[derive(Clone)]
+pub struct Actor {
+    session: Uuid,
+    pub(crate) name: String,
+}
+
+/// Share may delegate reads only. Administration is scoped, never global.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Rights(i64);
+impl Rights {
+    pub const NONE: Self = Self(0);
+    pub const READ: Self = Self(1);
+    pub const WRITE: Self = Self(3);
+    pub const SHARE: Self = Self(5);
+    pub const ADMIN: Self = Self(15);
+    fn includes(self, need: Self) -> bool {
+        self.0 & need.0 == need.0
+    }
+}
+
+impl Engine {
+    /// Local root capability. Keep the Engine in the trusted application, never in a plugin's tool arguments.
+    pub fn owner(&self) -> Actor {
+        Actor {
+            session: self.session,
+            name: "owner".into(),
+        }
+    }
+    /// Bind an already authenticated subject. This is not a sign-in operation.
+    pub fn principal(&self, name: &str) -> Result<Actor> {
+        if name.is_empty()
+            || name.len() > 128
+            || name == "owner"
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        {
+            return Err(Error::Invalid("invalid principal"));
+        }
+        Ok(Actor {
+            session: self.session,
+            name: name.into(),
+        })
+    }
+    async fn rights(&self, db: &Connection, actor: &Actor, scope: &str) -> Result<(Rights, i64)> {
+        if actor.session != self.session {
+            return Err(Error::NotFound);
+        }
+        if actor.name == "owner" {
+            return Ok((Rights::ADMIN, 0));
+        }
+        let mut rows = db
+            .query(
+                "SELECT rights,generation FROM grants WHERE scope=? AND principal=?",
+                (scope, actor.name.as_str()),
+            )
+            .await?;
+        match rows.next().await? {
+            None => Ok((Rights::NONE, 0)),
+            Some(row) => Ok((Rights(row.get(0)?), row.get(1)?)),
+        }
+    }
+    pub(crate) async fn authorize(
+        &self,
+        db: &Connection,
+        actor: &Actor,
+        scope: &str,
+        need: Rights,
+    ) -> Result<i64> {
+        let (rights, generation) = self.rights(db, actor, scope).await?;
+        if !rights.includes(need) {
+            return Err(Error::NotFound);
+        }
+        Ok(generation)
+    }
+    pub async fn set_grant(
+        &self,
+        actor: &Actor,
+        scope: &str,
+        target: &Actor,
+        new: Rights,
+    ) -> Result<()> {
+        if scope.trim().is_empty()
+            || scope.len() > 256
+            || scope.contains('\0')
+            || target.name == "owner"
+            || target.name == actor.name
+        {
+            return Err(Error::NotFound);
+        }
+        let _guard = self.gate.lock().await;
+        let mut db = self.connect().await?;
+        let tx = db.transaction().await?;
+        let (by, _) = self.rights(&tx, actor, scope).await?;
+        let (old, generation) = self.rights(&tx, target, scope).await?;
+        let can_share =
+            by.includes(Rights::SHARE) && Rights::READ.includes(old) && Rights::READ.includes(new);
+        if !(by.includes(Rights::ADMIN) || can_share) {
+            return Err(Error::NotFound);
+        }
+        if old != new {
+            tx.execute(
+                "INSERT INTO grants(scope, principal, rights, generation)
+            VALUES(?,?,?,?)
+            ON CONFLICT(scope, principal)
+            DO UPDATE SET rights=excluded.rights, generation=excluded.generation",
+                (
+                    scope,
+                    target.name.as_str(),
+                    new.0,
+                    generation.checked_add(1).ok_or(Error::Integrity)?,
+                ),
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(|_| Error::OutcomeUnknown)
+    }
+}

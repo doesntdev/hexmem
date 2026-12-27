@@ -1,0 +1,43 @@
+//! HexMem: preserve understanding. An embedded, evidence-backed memory engine.
+#![forbid(unsafe_code)]
+
+mod evidence;
+mod history;
+mod identity;
+mod model;
+mod store;
+
+pub use history::AsOf;
+pub use identity::{Actor, Rights};
+pub use model::{Address, Command, Config, Indexing, Packet, Reason, Receipt, Record, Ref, Span};
+pub use store::Engine;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    #[error("not found")]
+    NotFound,
+    #[error("invalid request: {0}")]
+    Invalid(&'static str),
+    #[error("revision or command key conflict")]
+    Conflict,
+    #[error("data directory is already in use")]
+    Busy,
+    #[error("migration ledger does not match this engine")]
+    Migration,
+    #[error("source integrity check failed")]
+    Integrity,
+    #[error("invalid storage clock")]
+    Clock,
+    #[error("commit outcome unknown; reconcile with the same command key")]
+    OutcomeUnknown,
+    #[error("storage unavailable")]
+    Storage(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Self::Storage(Box::new(e))
+    }
+}
