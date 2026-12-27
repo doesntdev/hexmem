@@ -84,7 +84,22 @@ input!(Expand {
 });
 
 fn tool<T: JsonSchema>(name: &str, description: &str) -> Value {
-    json!({"name":name,"description":description,"inputSchema":schema_for!(T)})
+    // Unknown future tools default to write-capable. Hints never replace authorization.
+    let read = matches!(
+        name,
+        "review"
+            | "contextualize"
+            | "index_status"
+            | "search"
+            | "resolve"
+            | "recall"
+            | "explain"
+            | "inspect"
+            | "context"
+            | "expand"
+    );
+    json!({"name":name,"description":description,"inputSchema":schema_for!(T),
+        "annotations":{"readOnlyHint":read,"destructiveHint":name=="forget", "openWorldHint":false}})
 }
 pub fn catalog() -> Value {
     let mut create = tool::<Write>(

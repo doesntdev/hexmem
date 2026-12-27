@@ -13,7 +13,7 @@ use std::{
 #[command(
     version,
     about = "HexMem, preserve understanding.",
-    after_help = "Commands: init, mcp, serve, export, restore, observe, verify, forget, purge, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
+    after_help = "Commands: init, mcp, hermes-mcp (Linux), serve, export, restore, observe, verify, forget, purge, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
 )]
 struct Options {
     /// Host-controlled data directory. Must be private on Unix.
@@ -47,6 +47,21 @@ pub async fn run() -> Result<()> {
     }
     if options.operation != "init" && !options.root.join("hexmem.db").is_file() {
         return Err(Error::Invalid("run init first"));
+    }
+    if options.operation == "hermes-mcp" {
+        if options.embeddings.is_some()
+            || options.destination.is_some()
+            || options.snapshot.is_some()
+            || options.port != 0
+        {
+            return Err(Error::Invalid(
+                "Hermes transport accepts only root and scope",
+            ));
+        }
+        #[cfg(target_os = "linux")]
+        return crate::hermes::serve(options.root, scope).await;
+        #[cfg(not(target_os = "linux"))]
+        return Err(Error::Invalid("Hermes shared stdio requires Linux"));
     }
     let engine = Engine::open(Config::new(&options.root)).await?;
     let actor = engine.principal("local-agent")?;

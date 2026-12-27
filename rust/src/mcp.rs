@@ -16,7 +16,22 @@ enum Phase {
 fn failure(id: &Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
-async fn handle(session: &Session, phase: &mut Phase, v: Value) -> Option<Value> {
+/// Keep protocol state per stdio stream. Only tool calls can be delegated to a profile owner.
+pub(crate) trait Endpoint {
+    async fn invoke(&self, name: &str, args: Value) -> Value;
+}
+pub(crate) fn outcome(result: Result<Value>) -> Value {
+    match result {
+        Ok(data) => json!({"isError":false,"content":[{"type":"text","text":data.to_string()}]}),
+        Err(e) => json!({"isError":true,"content":[{"type":"text","text":e.to_string()}]}),
+    }
+}
+impl Endpoint for Session {
+    async fn invoke(&self, name: &str, args: Value) -> Value {
+        outcome(self.call(name, args).await)
+    }
+}
+async fn handle(session: &impl Endpoint, phase: &mut Phase, v: Value) -> Option<Value> {
     if v["jsonrpc"] != "2.0" || !v["method"].is_string() {
         return Some(failure(&Value::Null, -32600, "Invalid Request"));
     }
@@ -56,19 +71,14 @@ async fn handle(session: &Session, phase: &mut Phase, v: Value) -> Option<Value>
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            match session.call(name, args).await {
-                Ok(data) => {
-                    json!({"isError":false,"content":[{"type":"text","text":data.to_string()}]})
-                }
-                Err(e) => json!({"isError":true,"content":[{"type":"text","text":e.to_string()}]}),
-            }
+            session.invoke(name, args).await
         }
         _ => return Some(failure(id, -32601, "Method not found")),
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
 
-pub async fn serve(session: &Session) -> Result<()> {
+pub async fn serve(session: &impl Endpoint) -> Result<()> {
     let mut phase = Phase::New;
     let mut input = BufReader::new(tokio::io::stdin());
     let mut frame = Vec::new();

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 mod cli;
+#[cfg(target_os = "linux")]
+mod hermes;
 mod http;
 mod mcp;
 mod tools;

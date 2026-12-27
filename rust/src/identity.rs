@@ -78,6 +78,13 @@ impl Engine {
         }
         Ok(generation)
     }
+    /// Verify launch-time access without a synthetic search. Every operation still
+    /// checks the current policy; this does not issue a reusable authorization.
+    pub async fn check_access(&self, actor: &Actor, scope: &str, need: Rights) -> Result<()> {
+        let _guard = self.gate.lock().await;
+        let db = self.connect().await?;
+        self.authorize(&db, actor, scope, need).await.map(|_| ())
+    }
     pub async fn set_grant(
         &self,
         actor: &Actor,

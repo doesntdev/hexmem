@@ -88,3 +88,23 @@ Local operators can supply `observe` with `{key, origin, text}`, then `verify` w
 ## Embedded adapter boundaries
 
 `Config::with_sql` accepts a trusted `sql::Provider` for the local SQLite-compatible dialect. A session must be isolated, support positional binds, migrations and streamed rows, and roll back unfinished transactions on drop. Turso is the shipping adapter. `Config::with_index` accepts an `IndexFactory` building numeric-slot indexes over normalized, scoped windows; the engine still checks live heads, grants, revision and score bounds. VecStore HNSW is the default. Model roles are separately replaceable via `Embedding`, `Extract`, `Summary` and `CitationGenerator`; do not expose these configuration choices as agent tool arguments.
+
+## Native Hermes tool access (Linux)
+
+`hermes-mcp` is the same 16-operation MCP catalog with a profile-bound, concurrent stdio transport. It adds tools; it does not change Hermes' memory provider, read or import its memories, automatically capture conversations, register a scheduled job, or choose an inference provider. No local embedding model is attached in this mode. `contextualize` has lexical and evidence retrieval; `semantic: unavailable` and `index_status: pending` are expected until a model is configured outside this mode.
+
+The host supplies a separate private directory and scope for each agent profile. The gateway and CLI may hold connections at the same time. The first client owns the database; later clients route tool operations to that owner over a same-UID Linux abstract Unix socket. Each stdio stream negotiates its own MCP session. If the owner exits, the next operation can acquire the database. An interrupted operation is not retried: inspect the outcome and reuse the original key for an exact replay. Reacquire context cursors after an owner change. The original exclusive `mcp` and HTTP modes are unchanged. Stop all profile attachments before using owner-only offline maintenance on that database.
+
+For a **new** profile, use its real `hermes -p NAME config path` parent as `HERMES_HOME`. The launcher must supply that exact home, and the root must be its non-symlink `hexmem` child. Provision with `hexmem --root "$HERMES_HOME/hexmem" --scope "hermes-$NAME" init` once, in a new directory, not at every launch. `init` grants a local writer and must not be used to silently reset an existing grant. Register an absolute executable outside the build tree using Hermes' native `mcp_servers.hexmem` configuration. The argument list is `["--root", "<absolute-profile-home>/hexmem", "--scope", "hermes-<profile-name>", "hermes-mcp"]`. Keep the server enabled, pin `tools.include` to the operations below, set `tools.resources` and `tools.prompts` to false and disable `sampling.enabled`, `elicitation.enabled` and parallel tool calls. Use a valid private scratch directory for `TMPDIR`. Verify with `hermes -p NAME mcp get hexmem --probe --json` and confirm that the probe itself succeeded. Do not copy a different profile's root, arguments or records.
+
+| Purpose | Operations |
+|---|---|
+| Find and recover a decision | `search`, `resolve`, `recall`, `contextualize` |
+| Explain it and check the passage | `explain`, `inspect`, `context`, `expand` |
+| Preserve or correct a record | `remember`, `revise`, `link` |
+| Review an explicit source | `capture`, `review`, `accept` |
+| Inspect processing or withdraw a record | `index_status`, `forget` |
+
+Hermes exposes names such as `mcp__hexmem__contextualize` through tool search. Consult the live schema. Use `forget` only on explicit direction: it withdraws the **entire** revision chain. All sessions and delegates using the same profile operate as that profile's local agent. Restrict the toolset for untrusted contexts. Profiles provide routing isolation, not security against another process with the same OS account. The data directory is private, but not encrypted by HexMem.
+
+Removing only the connection with `hermes -p NAME mcp remove hexmem` leaves the database intact. Start a fresh session if an old one retains its tool list. No Hermes source patches or always-on service are required.
