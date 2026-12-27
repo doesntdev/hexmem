@@ -100,15 +100,22 @@ pub(crate) fn path_for(root: &Path, id: &str) -> Result<PathBuf> {
     Ok(directory(root)?.join(format!("{uuid}.f32")))
 }
 
-/// Never publish a path until the file and its directory entry are durable.
-pub(crate) async fn persist(
+/// Persist ownership *before* writing bytes. Even cancelled or failed publication
+/// must leave an addressable file for withdrawal. Call outside the SQL transaction
+/// while holding the directory's write gate.
+pub(crate) struct Prepared {
+    blob: String,
+    checksum: String,
+    bucket: i64,
+}
+pub(crate) async fn prepare(
     db: &Connection,
     root: &Path,
     g: &Generation,
     r: &Ref,
     values: Vec<f32>,
-) -> Result<()> {
-    let (scope, id, rev) = r.key();
+) -> Result<Prepared> {
+    let (scope, id, _) = r.key();
     if scope != g.scope || history::resolve(db, &r.address, crate::AsOf::Current).await? != *r {
         return Err(Error::Conflict);
     }
@@ -117,19 +124,33 @@ pub(crate) async fn persist(
     let bytes: Vec<u8> = vector.into_iter().flat_map(f32::to_le_bytes).collect();
     let blob = Uuid::new_v4().to_string();
     let path = path_for(root, &blob)?;
-    let mut file = File::create_new(&path)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    #[cfg(unix)]
-    File::open(directory(root)?)?.sync_all()?;
     db.execute(
         "INSERT INTO vector_files(scope,id,blob_id) VALUES(?,?,?)",
         (scope, id, blob.as_str()),
     )
     .await?;
+    let mut file = File::create_new(&path)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    #[cfg(unix)]
+    File::open(directory(root)?)?.sync_all()?;
+    Ok(Prepared {
+        blob,
+        checksum: digest(&bytes),
+        bucket,
+    })
+}
+
+pub(crate) async fn publish(
+    db: &Connection,
+    g: &Generation,
+    r: &Ref,
+    prepared: Prepared,
+) -> Result<()> {
+    let (scope, id, rev) = r.key();
     db.execute("INSERT INTO vector_records(scope,generation,id,revision,blob_id,digest,bucket) VALUES(?,?,?,?,?,?,?)
         ON CONFLICT(scope,generation,id) DO UPDATE SET revision=excluded.revision,blob_id=excluded.blob_id,digest=excluded.digest,bucket=excluded.bucket,sealed=0",
-        (scope,g.id.as_str(),id,rev,blob,digest(&bytes),bucket)).await?;
+        (scope,g.id.as_str(),id,rev,prepared.blob,prepared.checksum,prepared.bucket)).await?;
     Ok(())
 }
 
@@ -192,14 +213,16 @@ impl Engine {
     ) -> Result<()> {
         let _guard = self.gate.lock().await;
         let db = self.connect().await?;
-        let tx = db.transaction().await?;
-        self.transition_in(&tx, a, c, "done").await?;
+        self.check_claim(&db, a, c).await?;
         if g.scope != c.reference().address.scope
-            || generation(&tx, &g.scope, "active").await?.as_ref() != Some(g)
+            || generation(&db, &g.scope, "active").await?.as_ref() != Some(g)
         {
             return Err(Error::Conflict);
         }
-        persist(&tx, &self.root, g, c.reference(), values).await?;
+        let prepared = prepare(&db, &self.root, g, c.reference(), values).await?;
+        let tx = db.transaction().await?;
+        self.transition_in(&tx, a, c, "done").await?;
+        publish(&tx, g, c.reference(), prepared).await?;
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         self.progress.send_replace(());
         Ok(())

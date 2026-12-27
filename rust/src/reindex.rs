@@ -82,7 +82,8 @@ impl Engine {
             {
                 return Err(Error::Conflict);
             }
-            vector::persist(&db, &self.root, &g, &r, values).await?;
+            let prepared = vector::prepare(&db, &self.root, &g, &r, values).await?;
+            vector::publish(&db, &g, &r, prepared).await?;
             written += 1;
         }
         Ok(Staging {

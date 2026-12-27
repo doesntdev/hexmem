@@ -157,6 +157,34 @@ impl Engine {
         let db = self.connect().await?;
         self.transition_in(&db, a, c, state).await
     }
+    pub(crate) async fn check_claim(&self, db: &Connection, a: &Actor, c: &Claim) -> Result<()> {
+        let (scope, id, rev) = c.reference().key();
+        let policy = self.authorize(db, a, scope, Rights::ADMIN).await?;
+        if c.actor != a.name
+            || policy != c.policy
+            || db
+                .query(
+                    "SELECT 1 FROM outbox
+            WHERE scope=? AND id=? AND revision=? AND claim_id=? AND holder=? AND lease_until>?
+            AND state IN ('claimed','dispatching')",
+                    (
+                        scope,
+                        id,
+                        rev,
+                        c.token.as_str(),
+                        self.session.to_string(),
+                        history::now()?,
+                    ),
+                )
+                .await?
+                .next()
+                .await?
+                .is_none()
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    }
     pub(crate) async fn transition_in(
         &self,
         db: &Connection,
