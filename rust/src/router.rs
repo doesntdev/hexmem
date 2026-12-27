@@ -17,6 +17,7 @@ pub struct Match {
     pub decision: Packet,
     pub opposing: Vec<Packet>,
     pub supporting: Vec<Packet>,
+    pub verifications: Vec<Packet>,
     pub disputed: bool,
 }
 #[derive(Debug, Serialize)]
@@ -124,8 +125,10 @@ impl Engine {
                     decision,
                     opposing: vec![],
                     supporting: vec![],
+                    verifications: vec![],
                     disputed: false,
                 };
+                let mut verifications = std::collections::BTreeSet::new();
                 let mut links = BTreeMap::new();
                 let mut refs = vec![];
                 for edge in walk.edges.into_iter().filter(|edge| edge.subject == r) {
@@ -135,6 +138,9 @@ impl Engine {
                         _ => continue,
                     };
                     let key = (edge.object.address.id.clone(), edge.object.revision);
+                    if edge.relation == Relation::VerifiedBy {
+                        verifications.insert(key.clone());
+                    }
                     links
                         .entry(key)
                         .and_modify(|flag| *flag |= against)
@@ -146,12 +152,17 @@ impl Engine {
                     if let Some(against) =
                         links.remove(&(object.address.id.clone(), object.revision))
                     {
+                        let related = evidence::explain_pinned(&db, &object).await?;
                         let target = if against {
                             &mut item.opposing
+                        } else if related.record.basis == crate::Basis::Observed
+                            && verifications.contains(&(object.address.id.clone(), object.revision))
+                        {
+                            &mut item.verifications
                         } else {
                             &mut item.supporting
                         };
-                        target.push(evidence::explain_pinned(&db, &object).await?);
+                        target.push(related);
                     }
                 }
                 packet.partial |= !links.is_empty();
@@ -167,6 +178,7 @@ impl Engine {
                     std::iter::once(&m.decision)
                         .chain(&m.opposing)
                         .chain(&m.supporting)
+                        .chain(&m.verifications)
                 })
                 .cloned()
                 .collect::<Vec<_>>();

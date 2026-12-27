@@ -78,3 +78,13 @@ Run both against the original workspace. The owner's current export registry and
 `contextualize` separates `matches` (ranked decisions with explicit evidence) from `leads` (word matches in original, explicitly submitted source passages). A lead may guide investigation. It does **not** change the decision's `reason` from `unknown`. Open its citation with `inspect`, as for an explicit quote. Revisions are pinned and access is checked again. Raw capture events and unrelated text from accepted proposals are excluded from this index. Only attach a full source to `remember` or `revise` when it is appropriate to share its passages throughout the scope.
 
 The passage index stores word positions, not another plaintext copy. It indexes up to 8,192 term/line pairs per record, honors UTF-8 byte boundaries, reads up to four leads, and reports `partial` when work was bounded. The agent is responsible for distinguishing what the source actually states from a proposed explanation.
+
+## Claims and checks
+
+`basis` distinguishes an asserted record, an inferred proposal accepted by a reviewer, and a verbatim observation recorded by a trusted host. A human correction is a new assertion. A quoted motive explains why a choice was made; it does not prove the choice worked. `contextualize` separates `supporting`, `opposing` and `verifications`. A live observation can support verification and still be disputed. An observation is evidence of what the host recorded, not proof of its own accuracy.
+
+Local operators can supply `observe` with `{key, origin, text}`, then `verify` with `{subject, observation}` where both values are pinned references. These operations are intentionally outside MCP and HTTP. Agent-side `link` cannot elevate an assertion to a verification. The trusted operator and data-directory owner must not be delegated to the agent.
+
+## Embedded adapter boundaries
+
+`Config::with_sql` accepts a trusted `sql::Provider` for the local SQLite-compatible dialect. A session must be isolated, support positional binds, migrations and streamed rows, and roll back unfinished transactions on drop. Turso is the shipping adapter. `Config::with_index` accepts an `IndexFactory` building numeric-slot indexes over normalized, scoped windows; the engine still checks live heads, grants, revision and score bounds. VecStore HNSW is the default. Model roles are separately replaceable via `Embedding`, `Extract`, `Summary` and `CitationGenerator`; do not expose these configuration choices as agent tool arguments.

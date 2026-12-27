@@ -49,6 +49,12 @@ impl Engine {
         for node in [subject, object] {
             ensure_ref(&tx, node).await?;
         }
+        if relation == Relation::VerifiedBy {
+            self.authorize(&tx, actor, scope, Rights::ADMIN).await?;
+            if history::record(&tx, object).await?.basis != crate::Basis::Observed {
+                return Err(Error::Invalid("verification requires a host observation"));
+            }
+        }
         let name = serde_json::to_value(relation).map_err(|_| Error::Integrity)?;
         let now = history::tick(&tx).await?;
         let added=tx.execute("INSERT INTO edges(scope,subject,subject_rev,relation,object_id,object_rev,author,recorded_at)

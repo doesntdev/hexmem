@@ -13,7 +13,7 @@ use std::{
 #[command(
     version,
     about = "HexMem, preserve understanding.",
-    after_help = "Commands: init, mcp, serve, export, restore, forget, purge, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
+    after_help = "Commands: init, mcp, serve, export, restore, observe, verify, forget, purge, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
 )]
 struct Options {
     /// Host-controlled data directory. Must be private on Unix.
@@ -135,6 +135,50 @@ pub async fn run() -> Result<()> {
     let args =
         serde_json::from_slice(&bytes).map_err(|_| Error::Invalid("expected JSON on stdin"))?;
     match options.operation.as_str() {
+        "observe" => {
+            let event: hexmem::SourceEvent = serde_json::from_value(args)
+                .map_err(|_| Error::Invalid("expected key, origin and text"))?;
+            let command = hexmem::Command {
+                scope: session.scope.clone(),
+                key: event.key,
+                origin: event.origin,
+                statement: event.text.clone(),
+                source: event.text,
+                rationale: None,
+                aliases: vec![],
+                effective_from: None,
+            };
+            let receipt = session
+                .engine
+                .observe(&session.engine.owner(), command)
+                .await?;
+            println!("{}", serde_json::json!(receipt));
+        }
+        "verify" => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Verification {
+                subject: hexmem::Ref,
+                observation: hexmem::Ref,
+            }
+            let input: Verification = serde_json::from_value(args)
+                .map_err(|_| Error::Invalid("expected subject and observation references"))?;
+            if input.subject.address.scope != session.scope
+                || input.observation.address.scope != session.scope
+            {
+                return Err(Error::NotFound);
+            }
+            session
+                .engine
+                .link(
+                    &session.engine.owner(),
+                    &input.subject,
+                    hexmem::Relation::VerifiedBy,
+                    &input.observation,
+                )
+                .await?;
+            println!("{}", serde_json::json!({"linked":true}));
+        }
         "capture-policy" => {
             #[derive(serde::Deserialize)]
             #[serde(deny_unknown_fields)]

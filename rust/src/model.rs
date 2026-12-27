@@ -105,8 +105,26 @@ pub enum Indexing {
     Pending,
 }
 
+/// How this revision entered the record, independent of dispute or validity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    Asserted,
+    Observed,
+    Inferred,
+}
+impl Basis {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Asserted => "asserted",
+            Self::Observed => "observed",
+            Self::Inferred => "inferred",
+        }
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Record {
+    pub basis: Basis,
     pub reference: Ref,
     pub statement: String,
     pub author: String,

@@ -58,13 +58,15 @@ pub(crate) async fn resolve(db: &Connection, address: &Address, when: AsOf) -> R
 pub(crate) async fn record(db: &Connection, r: &Ref) -> Result<Record> {
     let row = one(
         db,
-        "SELECT statement, author, recorded_at, effective_from
+        "SELECT statement, author, recorded_at, effective_from, basis
             FROM revisions
             WHERE scope=? AND id=? AND revision=?",
         r.key(),
     )
     .await?;
     Ok(Record {
+        basis: serde_json::from_value(serde_json::Value::String(row.get(4)?))
+            .map_err(|_| Error::Integrity)?,
         reference: r.clone(),
         statement: row.get(0)?,
         author: row.get(1)?,

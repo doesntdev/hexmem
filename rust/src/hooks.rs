@@ -114,6 +114,11 @@ impl Engine {
             if !p.valid(&source) {
                 return Err(Error::Integrity);
             }
+            let basis = if choice.correction.is_some() {
+                crate::Basis::Asserted
+            } else {
+                crate::Basis::Inferred
+            };
             let cmd = Command {
                 scope: scope.into(),
                 key: key.clone(),
@@ -125,7 +130,7 @@ impl Engine {
                 effective_from: None,
             };
             cmd.validate()?;
-            let r = store::append(&tx, a, None, &cmd, &fingerprint).await?;
+            let r = store::append(&tx, a, None, &cmd, &fingerprint, basis).await?;
             tx.execute(
                 "INSERT INTO accepted(scope,event,slot,memory,fingerprint) VALUES(?,?,?,?,?)",
                 (scope, id, slot, r.address.id.as_str(), fingerprint),

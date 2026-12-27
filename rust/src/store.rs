@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/012b_segments.sql"),
     include_str!("../migrations/013_projection_gaps.sql"),
     include_str!("../migrations/014_passages.sql"),
+    include_str!("../migrations/015_basis.sql"),
 ];
 
 impl Ref {
@@ -196,27 +197,57 @@ impl Engine {
         Ok(record)
     }
     pub async fn remember(&self, actor: &Actor, cmd: Command) -> Result<Receipt> {
-        self.write(actor, None, &cmd).await
+        self.write(actor, None, &cmd, crate::Basis::Asserted).await
     }
     pub async fn revise(&self, actor: &Actor, expected: &Ref, cmd: Command) -> Result<Receipt> {
-        self.write(actor, Some(expected), &cmd).await
+        self.write(actor, Some(expected), &cmd, crate::Basis::Asserted)
+            .await
     }
 
-    async fn write(&self, actor: &Actor, expected: Option<&Ref>, cmd: &Command) -> Result<Receipt> {
+    /// Only the trusted host can label a verbatim observed record. This does not
+    /// by itself verify any claim. A separate explicit link is required.
+    pub async fn observe(&self, actor: &Actor, cmd: Command) -> Result<Receipt> {
+        if cmd.source != cmd.statement || cmd.rationale.is_some() {
+            return Err(Error::Invalid(
+                "observations require the exact source statement, without a rationale",
+            ));
+        }
+        self.write(actor, None, &cmd, crate::Basis::Observed).await
+    }
+    async fn write(
+        &self,
+        actor: &Actor,
+        expected: Option<&Ref>,
+        cmd: &Command,
+        basis: crate::Basis,
+    ) -> Result<Receipt> {
         cmd.validate()?;
         if expected.is_some_and(|r| r.address.scope != cmd.scope) {
             return Err(Error::NotFound);
         }
         let encoded =
             serde_json::to_vec(&(expected, cmd)).map_err(|_| Error::Invalid("command encoding"))?;
-        let fingerprint = digest(&encoded);
+        let fingerprint = if basis == crate::Basis::Observed {
+            digest(&[b"observed:".as_slice(), &encoded].concat())
+        } else {
+            digest(&encoded)
+        };
         let _guard = self.gate.lock().await;
         let db = self.connect().await?;
         let tx = db.transaction().await?;
-        self.authorize(&tx, actor, &cmd.scope, Rights::WRITE)
-            .await?;
+        self.authorize(
+            &tx,
+            actor,
+            &cmd.scope,
+            if basis == crate::Basis::Observed {
+                Rights::ADMIN
+            } else {
+                Rights::WRITE
+            },
+        )
+        .await?;
         self.invalidate(&cmd.scope);
-        let result = append(&tx, actor, expected, cmd, &fingerprint).await;
+        let result = append(&tx, actor, expected, cmd, &fingerprint, basis).await;
         match result {
             Ok(reference) => {
                 crate::passages::index(&tx, &reference, &cmd.source).await?;
@@ -243,6 +274,7 @@ pub(crate) async fn append(
     expected: Option<&Ref>,
     cmd: &Command,
     fingerprint: &str,
+    basis: crate::Basis,
 ) -> Result<Ref> {
     let scope = cmd.scope.as_str();
     crate::lexical::validate(cmd)?;
@@ -316,8 +348,8 @@ pub(crate) async fn append(
     crate::vector::missing(db, &reference).await?;
     let (_, id, rev) = reference.key();
     db.execute(
-        "INSERT INTO revisions(scope, id, revision, statement, author, recorded_at, effective_from)
-            VALUES(?,?,?,?,?,?,?)",
+        "INSERT INTO revisions(scope, id, revision, statement, author, recorded_at, effective_from,basis)
+            VALUES(?,?,?,?,?,?,?,?)",
         (
             scope,
             id,
@@ -326,6 +358,7 @@ pub(crate) async fn append(
             actor.name.as_str(),
             recorded,
             effective,
+            basis.label(),
         ),
     )
     .await?;

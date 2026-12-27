@@ -16,7 +16,7 @@ const TABLES: &[(&str, &str)] = &[
     ("heads", "id,revision,cool_at,expire_at"),
     (
         "revisions",
-        "id,revision,statement,author,recorded_at,effective_from",
+        "id,revision,statement,author,recorded_at,effective_from,basis",
     ),
     ("sources", "id,revision,origin,digest,body"),
     (

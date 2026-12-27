@@ -47,7 +47,9 @@ mod store;
 
 pub use history::AsOf;
 pub use identity::{Actor, Rights};
-pub use model::{Address, Command, Config, Indexing, Packet, Reason, Receipt, Record, Ref, Span};
+pub use model::{
+    Address, Basis, Command, Config, Indexing, Packet, Reason, Receipt, Record, Ref, Span,
+};
 pub use store::Engine;
 
 pub type Result<T> = std::result::Result<T, Error>;
