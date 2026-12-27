@@ -13,7 +13,7 @@ use std::{
 #[command(
     version,
     about = "HexMem, preserve understanding.",
-    after_help = "Commands: init, mcp, tools, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
+    after_help = "Commands: init, mcp, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
 )]
 struct Options {
     /// Host-controlled data directory. Must be private on Unix.
@@ -92,6 +92,71 @@ pub async fn run() -> Result<()> {
     let args =
         serde_json::from_slice(&bytes).map_err(|_| Error::Invalid("expected JSON on stdin"))?;
     match options.operation.as_str() {
+        "capture-policy" => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Policy {
+                enabled: bool,
+            }
+            let req: Policy = serde_json::from_value(args)
+                .map_err(|_| Error::Invalid("expected enabled flag"))?;
+            session
+                .engine
+                .set_capture(
+                    &session.engine.owner(),
+                    &session.scope,
+                    &session.actor,
+                    req.enabled,
+                )
+                .await?;
+            println!("{}", serde_json::json!({"enabled":req.enabled}));
+        }
+        "source-event" => {
+            let source =
+                serde_json::from_value(args).map_err(|_| Error::Invalid("expected event"))?;
+            println!(
+                "{}",
+                serde_json::json!(
+                    session
+                        .engine
+                        .source_event(&session.actor, &session.scope, &source)
+                        .await?
+                )
+            );
+        }
+        "project-open" | "task-start" => println!("{}", session.call("contextualize", args).await?),
+        "retry-learning" => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Retry {
+                event: String,
+                confirmed_not_sent: bool,
+            }
+            let req: Retry = serde_json::from_value(args)
+                .map_err(|_| Error::Invalid("expected event and confirmation"))?;
+            session
+                .engine
+                .retry_learning(
+                    &session.engine.owner(),
+                    &session.scope,
+                    &req.event,
+                    req.confirmed_not_sent,
+                )
+                .await?;
+            let source = session
+                .engine
+                .review(&session.actor, &session.scope, &req.event)
+                .await?;
+            println!(
+                "{}",
+                serde_json::json!(
+                    session
+                        .engine
+                        .learn_local(&session.actor, &session.scope, source)
+                        .await?
+                )
+            );
+        }
         "jobs" => println!(
             "{}",
             serde_json::json!(session.engine.jobs(&session.actor, &session.scope).await?)

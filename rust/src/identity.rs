@@ -104,6 +104,13 @@ impl Engine {
             return Err(Error::NotFound);
         }
         if old != new {
+            if !new.includes(Rights::WRITE) {
+                tx.execute(
+                    "DELETE FROM capture_policy WHERE scope=? AND actor=?",
+                    (scope, target.name.as_str()),
+                )
+                .await?;
+            }
             tx.execute(
                 "INSERT INTO grants(scope, principal, rights, generation)
             VALUES(?,?,?,?)

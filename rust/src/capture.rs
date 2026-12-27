@@ -69,10 +69,34 @@ pub(crate) async fn source(db: &Connection, scope: &str, id: &str) -> Result<(St
 impl Engine {
     /// Explicitly preserve this source. Automatic host hooks require separate consent.
     pub async fn capture(&self, a: &Actor, scope: &str, event: &SourceEvent) -> Result<Learning> {
+        self.ingest(a, scope, event, false)
+            .await?
+            .ok_or(Error::NotFound)
+    }
+    pub(crate) async fn ingest(
+        &self,
+        a: &Actor,
+        scope: &str,
+        event: &SourceEvent,
+        automatic: bool,
+    ) -> Result<Option<Learning>> {
         let _guard = self.gate.lock().await;
         let mut db = self.connect().await?;
         let tx = db.transaction().await?;
         self.authorize(&tx, a, scope, Rights::WRITE).await?;
+        if automatic
+            && tx
+                .query(
+                    "SELECT 1 FROM capture_policy WHERE scope=? AND actor=? AND enabled=1",
+                    (scope, a.name.as_str()),
+                )
+                .await?
+                .next()
+                .await?
+                .is_none()
+        {
+            return Ok(None);
+        }
         for (s, max) in [
             (scope, 256),
             (&event.key, 256),
@@ -99,7 +123,7 @@ impl Engine {
         };
         let result = status(&tx, scope, &id).await?;
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
-        Ok(result)
+        Ok(Some(result))
     }
     /// Leave a durable uncertainty marker before provider dispatch, including on cancellation.
     pub async fn learn(

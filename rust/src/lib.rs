@@ -26,6 +26,8 @@ mod ranking;
 pub use inference::{Extract, LeadLine, Proposal, Summary, TaggedLines};
 mod capture;
 pub use capture::{LearnState, Learning, SourceEvent};
+mod hooks;
+pub use hooks::Accept;
 mod store;
 
 pub use history::AsOf;

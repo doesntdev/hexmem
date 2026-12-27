@@ -41,3 +41,15 @@ Run `hm mcp` **instead of** individual CLI processes. In a client that supports 
 ## Verification
 
 The integration targets use disposable directories. `cargo test --locked --test agent_restart` exercises stdio discovery, write, shutdown, new-client search, exact evidence, scope denial, correction and historical CLI readback. `cargo test --locked --workspace` includes the embedded storage, replay, temporal and graph cases. Keep runtime acceptance separate from formatting and dependency resolution.
+
+## Local search, source capture and host events
+
+`search` is lexical. `contextualize` combines ranked lexical and optional semantic results, returning citations, supporting records, opposing records, and `partial` if evidence was truncated. `semantic` reports coverage. Labeled statements and associations are not verified facts. When the vector path is unavailable, read the original using `explain` → `inspect`.
+
+To supply a local model, pass `--embeddings /absolute/file.txt`. Use a headerless UTF-8 file with one token and its finite, nonzero vector per line, separated by whitespace. The adapter sums normalized known-word vectors and normalizes the result. File bytes identify the model. No automatic download or fallback. Run `index` for a bounded batch of pending decisions. To change models or rebuild a missing index, run `stage` with the new file until `more` is false, then `activate` with the same file. `activate` refuses incomplete or damaged replacements. Re-run `stage` if there were concurrent edits. OOV text cannot be indexed with that file. Pass the active file to `contextualize` or `mcp` for semantic query generation.
+
+`jobs` takes `{}`. It lists up to 128 jobs. `resolve-job` is operator-only; supply a pinned `reference` plus `action` (`retry`, `dead_letter`, or `confirmed_not_sent`). Never release an uncertain job without reconciling it. A claim marked dispatching cannot be auto-replayed. The embedded host subscribes to `work_events()` before the initial bounded drain. No periodic scan is required.
+
+MCP exposes **explicit** `capture`, `review`, `accept` and `contextualize` operations. Capture input is `{key, origin, text}`. The deterministic local adapters recognize `Decision:` followed by an optional `Reason:` on the next line and summarize the first nonempty line. Proposals are not searchable decisions until explicitly accepted with `{event, index, correction?}`. Review takes `{event}`. Quotes remain tied to the original bytes, including when the statement is corrected. `retry-learning` takes `{event, confirmed_not_sent}` on the trusted CLI.
+
+Automatic lifecycle events are **host calls**, not a feature enabled by an MCP handshake. Only a trusted host should invoke `capture-policy` with `{"enabled":true}` for a specific scope and host identity. Disabled `source-event` returns null without storing anything. The host may request `project-open` or `task-start` with `{query}` and choose whether to supply the packet to an agent. Disable with `{"enabled":false}`. Revoking write access also clears consent. Do not forward secrets or unapproved sources.
