@@ -885,6 +885,7 @@ name = "hexmem"
 version = "3.0.0-dev.1"
 dependencies = [
  "clap",
+ "rustix 1.1.7",
  "schemars",
  "serde",
  "serde_json",

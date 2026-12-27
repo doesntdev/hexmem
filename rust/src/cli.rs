@@ -25,6 +25,10 @@ struct Options {
     /// Explicit local word vector file. Never downloaded or inferred.
     #[arg(long)]
     embeddings: Option<PathBuf>,
+    #[arg(long)]
+    snapshot: Option<PathBuf>,
+    #[arg(long)]
+    destination: Option<PathBuf>,
     operation: String,
 }
 
@@ -48,6 +52,37 @@ pub async fn run() -> Result<()> {
             .set_grant(&engine.owner(), &scope, &actor, Rights::WRITE)
             .await?;
         println!("{}", serde_json::json!({"initialized":true,"scope":scope}));
+        return Ok(());
+    }
+    if matches!(options.operation.as_str(), "export" | "restore") {
+        use std::io::Write;
+        let path = options
+            .snapshot
+            .ok_or(Error::Invalid("provide --snapshot"))?;
+        if options.operation == "export" {
+            let bytes = engine.export_scope(&engine.owner(), &scope).await?;
+            let mut flags = std::fs::File::options();
+            flags.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                flags.mode(0o600);
+            }
+            let mut file = flags.open(path)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        } else {
+            let dest = options
+                .destination
+                .ok_or(Error::Invalid("provide --destination"))?;
+            engine
+                .restore_scope(&engine.owner(), &scope, &std::fs::read(path)?, &dest)
+                .await?;
+        }
+        println!(
+            "{}",
+            serde_json::json!({"operation":options.operation,"scope":scope})
+        );
         return Ok(());
     }
     let model = options

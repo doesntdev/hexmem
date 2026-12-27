@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/009b_hooks.sql"),
     include_str!("../migrations/010_withdrawal.sql"),
     include_str!("../migrations/010b_forget_receipts.sql"),
+    include_str!("../migrations/010c_exports.sql"),
 ];
 
 impl From<turso::Error> for Error {
