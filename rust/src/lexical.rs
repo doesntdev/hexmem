@@ -6,6 +6,7 @@ use turso::Connection;
 #[derive(Debug, Serialize)]
 pub struct Page {
     pub hits: Vec<Ref>,
+    pub semantic: crate::Coverage,
     pub partial: bool,
 }
 
@@ -149,6 +150,10 @@ impl Engine {
                 revision,
             })
             .collect();
-        Ok(Page { hits, partial })
+        Ok(Page {
+            hits,
+            partial,
+            semantic: crate::vector::coverage(&db, scope).await?,
+        })
     }
 }

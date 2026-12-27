@@ -13,6 +13,10 @@ mod identity;
 mod jobs;
 mod model;
 pub use jobs::{Claim, Job, JobState, Outcome, Resolution};
+mod embedding;
+pub use embedding::{Embedding, Space, WordVectors};
+mod vector;
+pub use vector::{Coverage, Generation, Hit, IndexProgress, SemanticPage};
 mod store;
 
 pub use history::AsOf;
@@ -45,6 +49,8 @@ pub enum Error {
     Clock,
     #[error("commit outcome unknown; reconcile with the same command key")]
     OutcomeUnknown,
+    #[error("semantic index or embedding space unavailable")]
+    Unavailable,
     #[error("storage unavailable")]
     Storage(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

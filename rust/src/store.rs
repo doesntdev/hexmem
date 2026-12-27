@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/005_terms.sql"),
     include_str!("../migrations/006_relations.sql"),
     include_str!("../migrations/007_work_claims.sql"),
+    include_str!("../migrations/008_spaces.sql"),
 ];
 
 impl From<turso::Error> for Error {
@@ -43,6 +44,7 @@ pub(crate) async fn one(db: &Connection, sql: &str, args: impl IntoParams) -> Re
 /// A connection belongs to a single operation; cancelled transactions are never reused.
 pub struct Engine {
     db: Database,
+    pub(crate) root: std::path::PathBuf,
     pub(crate) session: Uuid,
     pub(crate) gate: Mutex<()>,
     pub(crate) cursors: crate::context::Cursors,
@@ -136,6 +138,7 @@ impl Engine {
                 .await?;
         let engine = Self {
             db,
+            root: config.root,
             session: Uuid::new_v4(),
             gate: Mutex::new(()),
             cursors: Default::default(),
