@@ -32,7 +32,7 @@ async fn citation(db: &Connection, r: &Ref) -> Result<Option<Span>> {
     }))
 }
 
-async fn excerpt(db: &Connection, span: &Span) -> Result<String> {
+pub(crate) async fn excerpt(db: &Connection, span: &Span) -> Result<String> {
     let row = one(
         db,
         "SELECT body FROM sources WHERE scope=? AND id=? AND revision=?",
@@ -90,10 +90,14 @@ impl Engine {
         let db = self.connect().await?;
         self.authorize(&db, actor, &span.source.address.scope, Rights::READ)
             .await?;
-        let stored = citation(&db, &span.source).await?.ok_or(Error::NotFound)?;
-        if &stored != span {
-            return Err(Error::Integrity);
+        let stored = citation(&db, &span.source).await?;
+        if stored.as_ref() != Some(span) && !crate::passages::issued(&db, span).await? {
+            return Err(if stored.is_some() {
+                Error::Integrity
+            } else {
+                Error::NotFound
+            });
         }
-        Ok(excerpt(&db, &stored).await?.into_bytes())
+        Ok(excerpt(&db, span).await?.into_bytes())
     }
 }

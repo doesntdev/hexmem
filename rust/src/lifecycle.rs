@@ -209,6 +209,8 @@ impl Engine {
             "vector_records",
             "vector_files",
             "evidence",
+            "passage_terms",
+            "passage_catalog",
             "archive_blocks",
             "sources",
             "heads",

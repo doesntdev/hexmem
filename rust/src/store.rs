@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/012_archive.sql"),
     include_str!("../migrations/012b_segments.sql"),
     include_str!("../migrations/013_projection_gaps.sql"),
+    include_str!("../migrations/014_passages.sql"),
 ];
 
 impl Ref {
@@ -218,6 +219,7 @@ impl Engine {
         let result = append(&tx, actor, expected, cmd, &fingerprint).await;
         match result {
             Ok(reference) => {
+                crate::passages::index(&tx, &reference, &cmd.source).await?;
                 tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
                 self.events.send_replace(());
                 self.progress.send_replace(());

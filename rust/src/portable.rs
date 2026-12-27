@@ -25,6 +25,7 @@ const TABLES: &[(&str, &str)] = &[
     ),
     ("evidence", "id,revision,relation,start_byte,end_byte"),
     ("aliases", "alias,id,revision"),
+    ("passage_catalog", "id,revision,truncated"),
     (
         "edges",
         "subject,subject_rev,relation,object_id,object_rev,author,recorded_at",
@@ -205,6 +206,7 @@ async fn rebuild(db: &Connection, scope: &str) -> Result<()> {
         }
     }
     db.execute("INSERT INTO projection_gaps(scope,id,revision) SELECT scope,id,revision FROM heads WHERE scope=?",[scope]).await?;
+    crate::passages::rebuild(db, scope).await?;
     lexical::bump(db, scope).await
 }
 

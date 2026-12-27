@@ -22,6 +22,8 @@ pub struct Match {
 #[derive(Debug, Serialize)]
 pub struct Grounded {
     pub matches: Vec<Match>,
+    /// Original source hits. Association only, not a documented motive.
+    pub leads: Vec<crate::Lead>,
     pub generated: Vec<Reason>,
     pub semantic: Coverage,
     pub partial: bool,
@@ -100,6 +102,7 @@ impl Engine {
             partial: lexical.partial || ranked.len() > 8 || semantic == Coverage::Partial,
             semantic,
             matches: vec![],
+            leads: vec![],
             generated: vec![],
         };
         {
@@ -110,6 +113,9 @@ impl Engine {
             {
                 return Err(Error::RefreshRequired);
             }
+            let (leads, partial) = crate::passages::locate(&db, scope, query).await?;
+            packet.leads = leads;
+            packet.partial |= partial;
             for r in current(&db, scope, ranked).await?.into_iter().take(8) {
                 let decision = evidence::explain_pinned(&db, &r).await?;
                 let walk = graph::traverse(&db, &r, 16).await?;
