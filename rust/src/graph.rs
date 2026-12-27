@@ -106,7 +106,7 @@ pub(crate) async fn traverse(db: &Connection, root: &Ref, budget: usize) -> Resu
         params.push(((budget - out.edges.len() + 1) as i64).into());
         let sql = format!(
             "SELECT subject,subject_rev,relation,object_id,object_rev,author,recorded_at
-            FROM edges WHERE scope=? AND ({clauses})
+            FROM edges e JOIN live_heads h ON e.scope=h.scope AND e.object_id=h.id AND e.object_rev=h.revision WHERE e.scope=? AND ({clauses})
             ORDER BY relation,subject,subject_rev,object_id,object_rev LIMIT ?"
         );
         let mut rows = db.query(sql, params).await?;

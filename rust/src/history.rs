@@ -29,7 +29,14 @@ pub(crate) async fn tick(db: &Connection) -> Result<i64> {
 pub(crate) async fn resolve(db: &Connection, address: &Address, when: AsOf) -> Result<Ref> {
     let key = (address.scope.as_str(), address.id.as_str());
     let row = match when {
-        AsOf::Current => one(db, "SELECT revision FROM heads WHERE scope=? AND id=?", key).await?,
+        AsOf::Current => {
+            one(
+                db,
+                "SELECT revision FROM live_heads WHERE scope=? AND id=?",
+                key,
+            )
+            .await?
+        }
         AsOf::At { effective, known } => {
             one(
                 db,

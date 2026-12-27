@@ -107,6 +107,7 @@ impl Engine {
                 return Err(Error::Invalid("invalid source event"));
             }
         }
+        crate::lifecycle::check_key(&tx, scope, "event", &a.name, &event.key).await?;
         let hash = digest(event.text.as_bytes());
         let prior=tx.query("SELECT id,digest,origin FROM source_events WHERE scope=? AND actor=? AND request_key=?",(scope,a.name.as_str(),event.key.as_str())).await?.next().await?;
         let id = if let Some(row) = prior {

@@ -48,7 +48,7 @@ impl Engine {
                     }
                 }
             };
-            let mut rows=db.query("SELECT h.id,h.revision,r.statement FROM heads h JOIN revisions r
+            let mut rows=db.query("SELECT h.id,h.revision,r.statement FROM live_heads h JOIN revisions r
                 ON r.scope=h.scope AND r.id=h.id AND r.revision=h.revision
                 LEFT JOIN vector_records v ON v.scope=h.scope AND v.id=h.id AND v.revision=h.revision AND v.generation=?
                 WHERE h.scope=? AND v.id IS NULL ORDER BY h.id LIMIT ?",(g.id.as_str(),scope,(limit+1) as i64)).await?;
@@ -108,7 +108,7 @@ impl Engine {
         if &g.space != space {
             return Err(Error::Conflict);
         }
-        let mut rows=db.query("SELECT h.id,v.blob_id,v.digest FROM heads h LEFT JOIN vector_records v
+        let mut rows=db.query("SELECT h.id,v.blob_id,v.digest FROM live_heads h LEFT JOIN vector_records v
             ON v.scope=h.scope AND v.id=h.id AND v.revision=h.revision AND v.generation=? WHERE h.scope=?",(g.id.as_str(),scope)).await?;
         while let Some(row) = rows.next().await? {
             let blob = row.get::<Option<String>>(1)?.ok_or(Error::Conflict)?;
@@ -126,7 +126,7 @@ impl Engine {
         let tx = db.transaction().await?;
         // Remove staging entries no longer present in the authoritative set.
         tx.execute("DELETE FROM vector_records WHERE scope=? AND generation=? AND NOT EXISTS
-          (SELECT 1 FROM heads h WHERE h.scope=vector_records.scope AND h.id=vector_records.id AND h.revision=vector_records.revision)",(scope,g.id.as_str())).await?;
+          (SELECT 1 FROM live_heads h WHERE h.scope=vector_records.scope AND h.id=vector_records.id AND h.revision=vector_records.revision)",(scope,g.id.as_str())).await?;
         tx.execute(
             "UPDATE spaces SET status='retired' WHERE scope=? AND status='active'",
             [scope],

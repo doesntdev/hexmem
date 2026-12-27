@@ -28,6 +28,8 @@ mod capture;
 pub use capture::{LearnState, Learning, SourceEvent};
 mod hooks;
 pub use hooks::Accept;
+mod lifecycle;
+pub use lifecycle::{Retention, Withdrawal};
 mod store;
 
 pub use history::AsOf;

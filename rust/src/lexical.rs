@@ -84,7 +84,7 @@ impl Engine {
             }
             let mut rows = db
                 .query(
-                    "SELECT id,revision FROM aliases WHERE scope=? AND alias=? LIMIT 2",
+                    "SELECT a.id,a.revision FROM aliases a JOIN live_heads h ON a.scope=h.scope AND a.id=h.id AND a.revision=h.revision WHERE a.scope=? AND a.alias=? LIMIT 2",
                     (scope, alias.trim().to_lowercase()),
                 )
                 .await?;
@@ -121,7 +121,7 @@ impl Engine {
         for word in words {
             let mut rows = db
                 .query(
-                    "SELECT id,revision FROM terms WHERE scope=? AND term=? ORDER BY id LIMIT 257",
+                    "SELECT t.id,t.revision,h.cooling FROM terms t JOIN live_heads h ON t.scope=h.scope AND t.id=h.id AND t.revision=h.revision WHERE t.scope=? AND t.term=? ORDER BY t.id LIMIT 257",
                     (scope, word),
                 )
                 .await?;
@@ -132,7 +132,8 @@ impl Engine {
                     break;
                 }
                 let key = (row.get::<String>(0)?, row.get::<i64>(1)?);
-                *scores.entry(key).or_insert(0usize) += 1;
+                let weight = if row.get::<i64>(2)? == 1 { 1 } else { 2 };
+                *scores.entry(key).or_insert(0usize) += weight;
                 count += 1;
             }
         }

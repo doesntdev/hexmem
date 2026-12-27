@@ -39,7 +39,7 @@ async fn current(db: &Connection, scope: &str, refs: Vec<Ref>) -> Result<Vec<Ref
         .collect::<Vec<_>>();
     let mut rows = db
         .query(
-            format!("SELECT id,revision FROM heads WHERE scope=? AND id IN ({slots})"),
+            format!("SELECT id,revision FROM live_heads WHERE scope=? AND id IN ({slots})"),
             args,
         )
         .await?;

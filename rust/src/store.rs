@@ -19,6 +19,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/008_spaces.sql"),
     include_str!("../migrations/009_proposals.sql"),
     include_str!("../migrations/009b_hooks.sql"),
+    include_str!("../migrations/010_withdrawal.sql"),
+    include_str!("../migrations/010b_forget_receipts.sql"),
 ];
 
 impl From<turso::Error> for Error {
@@ -212,6 +214,7 @@ pub(crate) async fn append(
 ) -> Result<Ref> {
     let scope = cmd.scope.as_str();
     crate::lexical::validate(cmd)?;
+    crate::lifecycle::check_key(db, scope, "memory", &actor.name, &cmd.key).await?;
     // Replay precedes the head check: a committed edit may already have a successor.
     {
         let mut rows = db

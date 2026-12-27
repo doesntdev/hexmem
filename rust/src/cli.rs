@@ -157,6 +157,10 @@ pub async fn run() -> Result<()> {
                 )
             );
         }
+        "purge" => println!(
+            "{}",
+            serde_json::json!({"removed":session.engine.purge(&session.engine.owner(),&session.scope,128).await?})
+        ),
         "jobs" => println!(
             "{}",
             serde_json::json!(session.engine.jobs(&session.actor, &session.scope).await?)

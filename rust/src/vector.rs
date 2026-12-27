@@ -74,7 +74,7 @@ pub(crate) async fn coverage(db: &Connection, scope: &str) -> Result<Coverage> {
     let Some(g) = generation(db, scope, "active").await? else {
         return Ok(Coverage::Unavailable);
     };
-    let mut rows=db.query("SELECT 1 FROM heads h LEFT JOIN vector_records v ON v.scope=h.scope
+    let mut rows=db.query("SELECT 1 FROM live_heads h LEFT JOIN vector_records v ON v.scope=h.scope
         AND v.id=h.id AND v.revision=h.revision AND v.generation=? WHERE h.scope=? AND v.id IS NULL LIMIT 1",
         (g.id,scope)).await?;
     Ok(if rows.next().await?.is_some() {
@@ -122,6 +122,11 @@ pub(crate) async fn persist(
     file.sync_all()?;
     #[cfg(unix)]
     File::open(directory(root)?)?.sync_all()?;
+    db.execute(
+        "INSERT INTO vector_files(scope,id,blob_id) VALUES(?,?,?)",
+        (scope, id, blob.as_str()),
+    )
+    .await?;
     db.execute("INSERT INTO vector_records(scope,generation,id,revision,blob_id,digest) VALUES(?,?,?,?,?,?)
         ON CONFLICT(scope,generation,id) DO UPDATE SET revision=excluded.revision,blob_id=excluded.blob_id,digest=excluded.digest",
         (scope,g.id.as_str(),id,rev,blob,digest(&bytes))).await?;
@@ -265,7 +270,7 @@ impl Engine {
         if generation(&db, scope, "active").await?.as_ref() != Some(&g) {
             return Err(Error::RefreshRequired);
         }
-        let mut rows=db.query("SELECT v.id,v.revision,v.blob_id,v.digest FROM vector_records v JOIN heads h
+        let mut rows=db.query("SELECT v.id,v.revision,v.blob_id,v.digest FROM vector_records v JOIN live_heads h
             ON v.scope=h.scope AND v.id=h.id AND v.revision=h.revision WHERE v.scope=? AND v.generation=? ORDER BY v.id",
             (scope,g.id.as_str())).await?;
         let mut items = vec![];

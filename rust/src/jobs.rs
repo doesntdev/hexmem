@@ -106,7 +106,7 @@ impl Engine {
         self.recover(&tx, scope).await?;
         let row = tx
             .query(
-                "SELECT o.id,o.revision FROM outbox o JOIN heads h
+                "SELECT o.id,o.revision FROM outbox o JOIN live_heads h
             ON h.scope=o.scope AND h.id=o.id AND h.revision=o.revision
             WHERE o.scope=? AND o.state='pending' ORDER BY o.attempts,o.id LIMIT 1",
                 [scope],
