@@ -19,6 +19,9 @@ mod vector;
 pub use vector::{Coverage, Generation, Hit, IndexProgress, SemanticPage};
 mod reindex;
 pub use reindex::Staging;
+mod router;
+pub use router::{CitationGenerator, Grounded, Match};
+mod ranking;
 mod store;
 
 pub use history::AsOf;

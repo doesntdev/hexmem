@@ -13,7 +13,7 @@ use std::{
 #[command(
     version,
     about = "HexMem, preserve understanding.",
-    after_help = "Commands: init, mcp, tools, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand. Tool commands accept one JSON object on stdin."
+    after_help = "Commands: init, mcp, tools, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
 )]
 struct Options {
     /// Host-controlled data directory. Must be private on Unix.
@@ -76,6 +76,7 @@ pub async fn run() -> Result<()> {
         engine,
         actor,
         scope,
+        model,
     };
     if options.operation == "mcp" {
         return mcp::serve(&session).await;
