@@ -206,6 +206,7 @@ impl Engine {
         lexical::bump(&tx, scope).await?;
         self.invalidate(scope);
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
+        self.progress.send_replace(());
         Ok(Withdrawal {
             reference: r.clone(),
             pending_files,

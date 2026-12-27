@@ -64,6 +64,7 @@ pub struct Engine {
     // Release the file lock only after dropping the database.
     _lock: File,
     pub(crate) events: tokio::sync::watch::Sender<()>,
+    pub(crate) progress: tokio::sync::watch::Sender<()>,
 }
 
 fn directory(config: &Config) -> Result<File> {
@@ -162,6 +163,7 @@ impl Engine {
             cursors: Default::default(),
             _lock: lock,
             events: tokio::sync::watch::channel(()).0,
+            progress: tokio::sync::watch::channel(()).0,
         };
         let mut connection = engine.connect().await?;
         migrate(&mut connection).await?;
@@ -225,6 +227,7 @@ impl Engine {
             Ok(reference) => {
                 tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
                 self.events.send_replace(());
+                self.progress.send_replace(());
                 Ok(Receipt {
                     reference,
                     key: cmd.key.clone(),

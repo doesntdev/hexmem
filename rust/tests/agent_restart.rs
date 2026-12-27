@@ -18,7 +18,10 @@ struct Client {
 }
 impl Client {
     fn new(path: &Path) -> Self {
-        let mut child = binary(path, "mcp")
+        Self::launch(binary(path, "mcp"))
+    }
+    fn launch(mut command: Command) -> Self {
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -60,6 +63,45 @@ impl Drop for Client {
     }
 }
 
+#[test]
+fn model_enabled_session_indexes_both_the_startup_backlog_and_new_commits() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("private");
+    assert!(binary(&path, "init").output().unwrap().status.success());
+    let mut first = Client::new(&path);
+    let old=first.tool("remember",json!({"statement":"storage","key":"old","origin":"user","source":"swap it","quote":"swap it"}));
+    first.close();
+    let model = d.path().join("model");
+    std::fs::write(
+        &model,
+        "storage 1 0\npersistence 1 0\narchive 0 1\nrecords 0 1",
+    )
+    .unwrap();
+    let mut launch = binary(&path, "mcp");
+    launch.arg("--embeddings").arg(&model);
+    let mut c = Client::launch(launch);
+    for (key, query, expected) in [
+        ("old", "persistence", "swap it"),
+        ("new", "records", "audit trail"),
+    ] {
+        let receipt = if key == "old" {
+            old.clone()
+        } else {
+            c.tool("remember",json!({"key":key,"statement":"archive","origin":"meeting","source":expected,"quote":expected}))
+        };
+        let status = c.tool(
+            "index_status",
+            json!({"reference":receipt["reference"],"wait":true}),
+        );
+        assert_eq!(status["state"], "done");
+        let packet = c.tool("contextualize", json!({"query":query}));
+        assert_eq!(
+            packet["matches"][0]["decision"]["reason"]["quote"],
+            expected
+        );
+    }
+    c.close();
+}
 #[test]
 fn a_new_client_recovers_the_original_reason_then_corrects_it() {
     let dir = tempfile::tempdir().unwrap();

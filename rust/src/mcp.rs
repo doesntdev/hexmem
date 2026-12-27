@@ -2,7 +2,8 @@
 use crate::tools::{Session, catalog};
 use hexmem::{Error, Result};
 use serde_json::{Value, json};
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, Write};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 pub const MAX_FRAME: u64 = 20 * 1024 * 1024;
 const VERSION: &str = "2025-06-18";
@@ -69,14 +70,14 @@ async fn handle(session: &Session, phase: &mut Phase, v: Value) -> Option<Value>
 
 pub async fn serve(session: &Session) -> Result<()> {
     let mut phase = Phase::New;
-    let mut input = io::stdin().lock();
+    let mut input = BufReader::new(tokio::io::stdin());
     let mut frame = Vec::new();
     loop {
         frame.clear();
-        if input
-            .by_ref()
+        if (&mut input)
             .take(MAX_FRAME + 1)
-            .read_until(b'\n', &mut frame)?
+            .read_until(b'\n', &mut frame)
+            .await?
             == 0
         {
             return Ok(());

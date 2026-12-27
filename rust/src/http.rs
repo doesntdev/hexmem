@@ -28,7 +28,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 struct Local {
-    session: Session,
+    session: Arc<Session>,
     file: NamedTempFile,
     token: String,
     revoked: AtomicBool,
@@ -180,8 +180,9 @@ pub async fn serve(session: Session, root: &Path, port: u16) -> Result<()> {
     file.write_all(token.as_bytes())?;
     file.as_file().sync_all()?;
     let info = json!({"address":listener.local_addr()?.to_string(),"credential_file":file.path()});
+    let session = Arc::new(session);
     let local = Arc::new(Local {
-        session,
+        session: Arc::clone(&session),
         file,
         token,
         revoked: AtomicBool::new(false),
@@ -196,8 +197,12 @@ pub async fn serve(session: Session, root: &Path, port: u16) -> Result<()> {
         .with_state(local);
     println!("{info}");
     std::io::stdout().flush()?;
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown())
-        .await?;
-    Ok(())
+    session
+        .serve_with_indexer(async {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown())
+                .await?;
+            Ok(())
+        })
+        .await
 }

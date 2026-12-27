@@ -200,7 +200,9 @@ impl Engine {
             return Err(Error::Conflict);
         }
         persist(&tx, &self.root, g, c.reference(), values).await?;
-        tx.commit().await.map_err(|_| Error::OutcomeUnknown)
+        tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
+        self.progress.send_replace(());
+        Ok(())
     }
     pub async fn index_pending(
         &self,

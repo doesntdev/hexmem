@@ -148,7 +148,9 @@ impl Engine {
             Outcome::Failed => "failed",
             Outcome::Uncertain => "uncertain",
         };
-        self.transition(a, c, state).await
+        self.transition(a, c, state).await?;
+        self.progress.send_replace(());
+        Ok(())
     }
     async fn transition(&self, a: &Actor, c: &Claim, state: &str) -> Result<()> {
         let _guard = self.gate.lock().await;
@@ -227,5 +229,41 @@ impl Engine {
         }
         self.events.send_replace(());
         Ok(limit)
+    }
+}
+
+impl Engine {
+    /// Subscribe before checking the receipt so publication cannot race the wait.
+    pub async fn index_status(&self, a: &Actor, r: &Ref, wait: bool) -> Result<Job> {
+        let mut changes = self.progress.subscribe();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut wait = wait;
+        loop {
+            let status = {
+                let _guard = self.gate.lock().await;
+                let db = self.connect().await?;
+                self.authorize(&db, a, &r.address.scope, Rights::READ)
+                    .await?;
+                let row = crate::store::one(
+                    &db,
+                    "SELECT state,attempts FROM outbox WHERE scope=? AND id=? AND revision=?",
+                    r.key(),
+                )
+                .await?;
+                Job {
+                    reference: r.clone(),
+                    state: serde_json::from_value(serde_json::Value::String(row.get(0)?))
+                        .map_err(|_| Error::Integrity)?,
+                    attempts: row.get(1)?,
+                }
+            };
+            if !wait || !matches!(status.state, JobState::Pending | JobState::Claimed) {
+                return Ok(status);
+            }
+            wait = matches!(
+                tokio::time::timeout_at(deadline, changes.changed()).await,
+                Ok(Ok(()))
+            );
+        }
     }
 }
