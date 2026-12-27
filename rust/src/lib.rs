@@ -1,7 +1,13 @@
 //! HexMem: preserve understanding. An embedded, evidence-backed memory engine.
 #![forbid(unsafe_code)]
 
+mod context;
 mod evidence;
+mod graph;
+mod lexical;
+pub use context::{Context, Depth};
+pub use graph::{Edge, Relation, Walk};
+pub use lexical::Page;
 mod history;
 mod identity;
 mod model;
@@ -19,6 +25,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("not found")]
     NotFound,
+    #[error("ambiguous address; select one project")]
+    Ambiguous,
+    #[error("stale continuation; resolve again")]
+    RefreshRequired,
     #[error("invalid request: {0}")]
     Invalid(&'static str),
     #[error("revision or command key conflict")]

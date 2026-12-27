@@ -12,6 +12,7 @@ pub fn decision() -> Command {
     let start = text.find("so we").unwrap();
     Command {
         scope: "hexmem".into(),
+        aliases: vec![],
         key: "discussion:7".into(),
         statement: "Use replaceable storage services".into(),
         origin: "discussion:7".into(),

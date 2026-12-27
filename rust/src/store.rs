@@ -13,6 +13,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002_evidence.sql"),
     include_str!("../migrations/003_grants.sql"),
     include_str!("../migrations/004_history.sql"),
+    include_str!("../migrations/005_terms.sql"),
+    include_str!("../migrations/006_relations.sql"),
 ];
 
 impl From<turso::Error> for Error {
@@ -42,6 +44,7 @@ pub struct Engine {
     db: Database,
     pub(crate) session: Uuid,
     pub(crate) gate: Mutex<()>,
+    pub(crate) cursors: crate::context::Cursors,
     // Release the file lock only after dropping the database.
     _lock: File,
 }
@@ -133,6 +136,7 @@ impl Engine {
             db,
             session: Uuid::new_v4(),
             gate: Mutex::new(()),
+            cursors: Default::default(),
             _lock: lock,
         };
         let mut connection = engine.connect().await?;
@@ -198,6 +202,7 @@ async fn append(
     fingerprint: &str,
 ) -> Result<Ref> {
     let scope = cmd.scope.as_str();
+    crate::lexical::validate(cmd)?;
     // Replay precedes the head check: a committed edit may already have a successor.
     {
         let mut rows = db
@@ -260,6 +265,7 @@ async fn append(
             }
         }
     };
+    crate::lexical::index(db, &reference, cmd).await?;
     let (_, id, rev) = reference.key();
     db.execute(
         "INSERT INTO revisions(scope, id, revision, statement, author, recorded_at, effective_from)

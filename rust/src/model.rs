@@ -41,6 +41,8 @@ pub struct Command {
     pub scope: String,
     pub key: String,
     pub statement: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     pub origin: String,
     pub source: String,
     /// Explicit evidence, never a guessed reason. Half-open UTF-8 byte offsets.
