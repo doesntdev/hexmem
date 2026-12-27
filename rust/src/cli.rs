@@ -13,7 +13,7 @@ use std::{
 #[command(
     version,
     about = "HexMem, preserve understanding.",
-    after_help = "Commands: init, mcp, tools, remember, revise, search, recall, resolve, explain, inspect, link, context, expand. Tool commands accept one JSON object on stdin."
+    after_help = "Commands: init, mcp, tools, jobs, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand. Tool commands accept one JSON object on stdin."
 )]
 struct Options {
     /// Host-controlled data directory. Must be private on Unix.
@@ -65,6 +65,30 @@ pub async fn run() -> Result<()> {
     }
     let args =
         serde_json::from_slice(&bytes).map_err(|_| Error::Invalid("expected JSON on stdin"))?;
-    println!("{}", session.call(&options.operation, args).await?);
+    match options.operation.as_str() {
+        "jobs" => println!(
+            "{}",
+            serde_json::json!(session.engine.jobs(&session.actor, &session.scope).await?)
+        ),
+        "resolve-job" => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Resolve {
+                reference: hexmem::Ref,
+                action: hexmem::Resolution,
+            }
+            let task: Resolve = serde_json::from_value(args)
+                .map_err(|_| Error::Invalid("expected reference and action"))?;
+            if task.reference.address.scope != session.scope {
+                return Err(Error::NotFound);
+            }
+            session
+                .engine
+                .resolve_job(&session.engine.owner(), &task.reference, task.action)
+                .await?;
+            println!("{}", serde_json::json!({"resolved":true}));
+        }
+        _ => println!("{}", session.call(&options.operation, args).await?),
+    }
     Ok(())
 }

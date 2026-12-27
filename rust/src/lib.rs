@@ -10,7 +10,9 @@ pub use graph::{Edge, Relation, Walk};
 pub use lexical::Page;
 mod history;
 mod identity;
+mod jobs;
 mod model;
+pub use jobs::{Claim, Job, JobState, Outcome, Resolution};
 mod store;
 
 pub use history::AsOf;

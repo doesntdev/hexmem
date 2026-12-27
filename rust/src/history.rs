@@ -9,11 +9,14 @@ pub enum AsOf {
     At { effective: i64, known: i64 },
 }
 
-pub(crate) async fn tick(db: &Connection) -> Result<i64> {
+pub(crate) fn now() -> Result<i64> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| Error::Clock)?;
-    let now = i64::try_from(now.as_micros()).map_err(|_| Error::Clock)?;
+    i64::try_from(now.as_micros()).map_err(|_| Error::Clock)
+}
+pub(crate) async fn tick(db: &Connection) -> Result<i64> {
+    let now = now()?;
     let old = one(db, "SELECT tick FROM revision_clock WHERE singleton=1", ())
         .await?
         .get::<i64>(0)?;

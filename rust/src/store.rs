@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/004_history.sql"),
     include_str!("../migrations/005_terms.sql"),
     include_str!("../migrations/006_relations.sql"),
+    include_str!("../migrations/007_work_claims.sql"),
 ];
 
 impl From<turso::Error> for Error {
@@ -47,6 +48,7 @@ pub struct Engine {
     pub(crate) cursors: crate::context::Cursors,
     // Release the file lock only after dropping the database.
     _lock: File,
+    pub(crate) events: tokio::sync::watch::Sender<()>,
 }
 
 fn directory(config: &Config) -> Result<File> {
@@ -138,6 +140,7 @@ impl Engine {
             gate: Mutex::new(()),
             cursors: Default::default(),
             _lock: lock,
+            events: tokio::sync::watch::channel(()).0,
         };
         let mut connection = engine.connect().await?;
         migrate(&mut connection).await?;
@@ -180,6 +183,7 @@ impl Engine {
         match result {
             Ok(reference) => {
                 tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
+                self.events.send_replace(());
                 Ok(Receipt {
                     reference,
                     key: cmd.key.clone(),
@@ -265,6 +269,9 @@ async fn append(
             }
         }
     };
+    if let Some(prev) = expected {
+        db.execute("UPDATE outbox SET state='superseded',claim_id=NULL WHERE scope=? AND id=? AND revision=?",prev.key()).await?;
+    }
     crate::lexical::index(db, &reference, cmd).await?;
     let (_, id, rev) = reference.key();
     db.execute(
