@@ -5,7 +5,7 @@ use uuid::Uuid;
 /// Minted by the trusted host only. Never deserialize an Actor from a request.
 #[derive(Clone)]
 pub struct Actor {
-    session: Uuid,
+    pub(crate) session: Uuid,
     pub(crate) name: String,
 }
 
@@ -104,6 +104,7 @@ impl Engine {
             return Err(Error::NotFound);
         }
         if old != new {
+            self.invalidate(scope);
             if !new.includes(Rights::WRITE) {
                 tx.execute(
                     "DELETE FROM capture_policy WHERE scope=? AND actor=?",

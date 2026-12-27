@@ -30,7 +30,9 @@ mod hooks;
 pub use hooks::Accept;
 mod lifecycle;
 pub use lifecycle::{Retention, Withdrawal};
+mod cache;
 mod portable;
+pub use cache::ReadStats;
 mod store;
 
 pub use history::AsOf;

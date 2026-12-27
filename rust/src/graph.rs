@@ -57,6 +57,7 @@ impl Engine {
         if added != 0 {
             lexical::bump(&tx, scope).await?;
         }
+        self.invalidate(scope);
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)
     }
     pub async fn walk(&self, actor: &Actor, root: &Ref, budget: usize) -> Result<Walk> {

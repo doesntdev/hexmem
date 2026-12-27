@@ -133,6 +133,7 @@ impl Engine {
             .await?;
             r
         };
+        self.invalidate(scope);
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         self.events.send_replace(());
         Ok(Receipt {

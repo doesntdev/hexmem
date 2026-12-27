@@ -115,6 +115,7 @@ impl Engine {
             return Err(Error::Conflict);
         }
         lexical::bump(&tx, scope).await?;
+        self.invalidate(scope);
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)
     }
     /// A caller needs scope administration or ownership of the entire revision chain.
@@ -196,6 +197,7 @@ impl Engine {
             .await?;
         }
         lexical::bump(&tx, scope).await?;
+        self.invalidate(scope);
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         Ok(Withdrawal {
             reference: r.clone(),

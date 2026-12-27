@@ -49,6 +49,8 @@ pub(crate) async fn one(db: &Connection, sql: &str, args: impl IntoParams) -> Re
 /// A connection belongs to a single operation; cancelled transactions are never reused.
 pub struct Engine {
     db: Database,
+    pub(crate) hot: crate::cache::Hot,
+    pub(crate) reads: crate::cache::Counters,
     pub(crate) root: std::path::PathBuf,
     pub(crate) session: Uuid,
     pub(crate) gate: Mutex<()>,
@@ -144,6 +146,8 @@ impl Engine {
         let engine = Self {
             db,
             root: config.root,
+            reads: Default::default(),
+            hot: Default::default(),
             session: Uuid::new_v4(),
             gate: Mutex::new(()),
             cursors: Default::default(),
@@ -155,17 +159,36 @@ impl Engine {
         Ok(engine)
     }
     pub(crate) async fn connect(&self) -> Result<Connection> {
+        self.reads
+            .opens
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let db = self.db.connect()?;
         db.execute("PRAGMA foreign_keys=ON", ()).await?;
         Ok(db)
     }
     pub async fn recall(&self, actor: &Actor, address: &Address, when: AsOf) -> Result<Record> {
         let _guard = self.gate.lock().await;
+        if matches!(when, AsOf::Current)
+            && let Some(record) = self.cached(actor, address)?
+        {
+            return Ok(record);
+        }
         let db = self.connect().await?;
         self.authorize(&db, actor, &address.scope, Rights::READ)
             .await?;
         let r = history::resolve(&db, address, when).await?;
-        history::record(&db, &r).await
+        let record = history::record(&db, &r).await?;
+        if matches!(when, AsOf::Current) {
+            let expiry = one(
+                &db,
+                "SELECT expire_at FROM heads WHERE scope=? AND id=?",
+                (address.scope.as_str(), address.id.as_str()),
+            )
+            .await?
+            .get::<Option<i64>>(0)?;
+            self.warm(actor, &record, expiry)?;
+        }
+        Ok(record)
     }
     pub async fn remember(&self, actor: &Actor, cmd: Command) -> Result<Receipt> {
         self.write(actor, None, &cmd).await
@@ -187,6 +210,7 @@ impl Engine {
         let tx = db.transaction().await?;
         self.authorize(&tx, actor, &cmd.scope, Rights::WRITE)
             .await?;
+        self.invalidate(&cmd.scope);
         let result = append(&tx, actor, expected, cmd, &fingerprint).await;
         match result {
             Ok(reference) => {
