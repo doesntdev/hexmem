@@ -14,7 +14,7 @@ pub enum Relation {
     Related,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct Edge {
     pub subject: Ref,
     pub relation: Relation,
@@ -22,7 +22,7 @@ pub struct Edge {
     pub author: String,
     pub recorded_at: i64,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct Walk {
     pub edges: Vec<Edge>,
     pub disputed: bool,

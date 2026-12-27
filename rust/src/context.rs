@@ -20,7 +20,7 @@ pub enum Depth {
     Investigate,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct Context {
     pub cursor: String,
     pub reference: Ref,
@@ -62,7 +62,7 @@ impl Cursors {
             .ok_or(Error::RefreshRequired)
     }
 }
-async fn generation(db: &Connection, r: &Ref) -> Result<i64> {
+pub(crate) async fn generation(db: &Connection, r: &Ref) -> Result<i64> {
     Ok(one(
         db,
         "SELECT generation FROM scope_clock WHERE scope=?",
@@ -85,7 +85,14 @@ impl Engine {
             policy,
             generation: generation(&db, r).await?,
         };
-        let cursor = self.cursors.save(snapshot)?;
+        let cursor = self.cursors.save(snapshot.clone())?;
+        if depth == Depth::Support {
+            let (mut context, _) = self
+                .support(&db, actor, r, snapshot.policy, snapshot.generation)
+                .await?;
+            context.cursor = cursor;
+            return Ok(context);
+        }
         assemble(&db, r, depth, cursor).await
     }
     pub async fn expand(&self, actor: &Actor, cursor: &str, depth: Depth) -> Result<Context> {
@@ -101,11 +108,23 @@ impl Engine {
         {
             return Err(Error::RefreshRequired);
         }
+        if depth == Depth::Support {
+            let (mut context, _) = self
+                .support(&db, actor, &s.reference, s.policy, s.generation)
+                .await?;
+            context.cursor = cursor.to_owned();
+            return Ok(context);
+        }
         assemble(&db, &s.reference, depth, cursor.to_owned()).await
     }
 }
 
-async fn assemble(db: &Connection, r: &Ref, depth: Depth, cursor: String) -> Result<Context> {
+pub(crate) async fn assemble(
+    db: &Connection,
+    r: &Ref,
+    depth: Depth,
+    cursor: String,
+) -> Result<Context> {
     let head = history::resolve(db, &r.address, crate::AsOf::Current).await?;
     let mut out = Context {
         cursor,

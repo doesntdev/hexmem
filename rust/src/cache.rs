@@ -7,12 +7,14 @@ pub(crate) struct Counters {
     pub opens: AtomicU64,
     pub shared: AtomicU64,
     pub local: AtomicU64,
+    pub reason: AtomicU64,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct ReadStats {
     pub database_opens: u64,
     pub shared_hits: u64,
     pub task_hits: u64,
+    pub reason_hits: u64,
 }
 impl Engine {
     pub fn read_stats(&self) -> ReadStats {
@@ -20,6 +22,7 @@ impl Engine {
             database_opens: self.reads.opens.load(Ordering::Relaxed),
             shared_hits: self.reads.shared.load(Ordering::Relaxed),
             task_hits: self.reads.local.load(Ordering::Relaxed),
+            reason_hits: self.reads.reason.load(Ordering::Relaxed),
         }
     }
 }
@@ -124,12 +127,14 @@ impl Engine {
         Ok(())
     }
     pub(crate) fn invalidate(&self, scope: &str) {
+        self.reasons.invalidate(scope);
         let mut dir = self.hot.0.lock().unwrap_or_else(|err| err.into_inner());
         dir.map.retain(|key, _| key.scope != scope);
         dir.fifo.retain(|key| key.scope != scope);
     }
     pub async fn trim_cache(&self) {
         let _guard = self.gate.lock().await;
+        self.reasons.reset();
         *self.hot.0.lock().unwrap_or_else(|err| err.into_inner()) = Directory::default();
     }
 }

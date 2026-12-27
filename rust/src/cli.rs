@@ -120,7 +120,7 @@ pub async fn run() -> Result<()> {
         return crate::http::serve(session, &options.root, options.port).await;
     }
     if options.operation == "mcp" {
-        return mcp::serve(&session).await;
+        return session.engine.with_task(mcp::serve(&session)).await;
     }
     let mut bytes = Vec::new();
     io::stdin()

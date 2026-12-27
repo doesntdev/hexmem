@@ -33,6 +33,8 @@ pub use lifecycle::{Retention, Withdrawal};
 mod cache;
 mod portable;
 pub use cache::ReadStats;
+mod reason_index;
+pub use reason_index::Project;
 mod store;
 
 pub use history::AsOf;

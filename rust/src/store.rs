@@ -22,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/010_withdrawal.sql"),
     include_str!("../migrations/010b_forget_receipts.sql"),
     include_str!("../migrations/010c_exports.sql"),
+    include_str!("../migrations/011_dependencies.sql"),
 ];
 
 impl From<turso::Error> for Error {
@@ -50,6 +51,7 @@ pub(crate) async fn one(db: &Connection, sql: &str, args: impl IntoParams) -> Re
 pub struct Engine {
     db: Database,
     pub(crate) hot: crate::cache::Hot,
+    pub(crate) reasons: crate::reason_index::Reasons,
     pub(crate) reads: crate::cache::Counters,
     pub(crate) root: std::path::PathBuf,
     pub(crate) session: Uuid,
@@ -148,6 +150,7 @@ impl Engine {
             root: config.root,
             reads: Default::default(),
             hot: Default::default(),
+            reasons: Default::default(),
             session: Uuid::new_v4(),
             gate: Mutex::new(()),
             cursors: Default::default(),
