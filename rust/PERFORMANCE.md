@@ -1,0 +1,15 @@
+# Retrieval evidence, not a speed claim
+
+`measure` is an **offline evidence verifier**. It reads observations from a separately authorized workload driver. It does not time a local demo, launch a load generator, infer the hardware, or fill gaps. There is no latency result or corpus-size claim in this repository. Never present the unit-test accounting values as measurements.
+
+The proposed fast-path target is warm **authorized** D1 p95 below 100 μs for a small current record. Measure entry through permission, freshness and return. Time an index-only lookup, the complete CLI/MCP tool boundary, and a cited context packet separately. Redact actual prompts, identities, source text and tokens from observations. Report first-correct-record and complete-packet time separately. A warm subset does not establish latency across a cold corpus.
+
+## Inputs and interpretation
+
+Use a private evidence directory. After authorizing data and hardware, the report command is `cargo run --release --locked --bin measure -- --suite mixed --corpus "$HEXMEM_CORPUS"`. Supply the following files:
+
+- `questions.jsonl`: one independent judgment per item; see `fixtures/questions.jsonl` for the shape and mandatory classes. Each id is unique. `eligible` is the exact set of allowed revision handles, `relevant` the labeled top-k reference, `citations` the required allowable passage handles. Generate labels independently from original bytes and authorization, not from the system under evaluation. For vector evaluation, compute exact cosine over all eligible normalized rows; the exact test adapter compares backend contract behavior only within the candidate window. Freeze the labels before tuning. The shipped labels illustrate schema, not measured evidence.
+- `manifest.json`: one JSON object matching `metrics::Manifest`. Include machine and storage description, exact Git revision, immutable model identity, concurrency, repetitions, SHA-256 of the raw question file, records/vectors/edges, active partition IDs, logical source bytes, measured index bytes, resident bytes and rebuild nanoseconds.
+- `samples.jsonl`: exactly one `metrics::Sample` per question, repetition (zero-based) and lane (`index`, `authorized`, `plugin`, `packet`). Include the active partition, workload class, end-to-end nanoseconds, time to first correct record or null on a miss, hit flag, index lag, returned revision handles, actual verified citation handles, dispute status and source error count. Keep original evidence and failures separately. Hashes bind input bytes, not the honesty of the driver.
+
+The report uses nearest-rank percentiles by lane and workload, aggregate label precision and recall, citation/contradiction checks, authorized hit rate and indexing lag. It fails closed for missing observations, duplicate identifiers, foreign or withdrawn hits, invented citations, missed disputes or source errors. A passing report checks the supplied evidence; it is not independent attestation of a collector, CPU cache state or an endpoint. Compare against the same workload, labels and hardware, reporting regressions as well as gains.

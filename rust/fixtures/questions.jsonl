@@ -1,0 +1,9 @@
+{"id":"known","kind":"known","question":"Why did we choose an interchangeable store?","eligible":["choice@1"],"relevant":["choice@1"],"citations":["meeting@1:6..37"],"disputed":false}
+{"id":"unknown","kind":"unknown","question":"Did a benchmark establish this?","eligible":["statement@1"],"relevant":["statement@1"],"citations":[],"disputed":false}
+{"id":"semantic","kind":"paraphrase","question":"Can we substitute the persistence engine?","eligible":["choice@1","statement@1"],"relevant":["choice@1"],"citations":["meeting@1:6..37"],"disputed":false}
+{"id":"rare","kind":"rare_entity","question":"Where is the design for Zephyr-492?","eligible":["zephyr@1"],"relevant":["zephyr@1"],"citations":[],"disputed":false}
+{"id":"wide","kind":"high_degree","question":"What evidence conflicts with the hub decision?","eligible":["hub@2","dissent@3"],"relevant":["hub@2","dissent@3"],"citations":["dissent@3:0..11"],"disputed":true}
+{"id":"denied","kind":"revoked","question":"Can the former reader use its saved address?","eligible":[],"relevant":[],"citations":[],"disputed":false}
+{"id":"conflict","kind":"dispute","question":"Is the earlier design still supported?","eligible":["change@2"],"relevant":["change@2"],"citations":["review@2:0..21"],"disputed":true}
+{"id":"miss","kind":"cold_miss","question":"Where is the missing report?","eligible":[],"relevant":[],"citations":[],"disputed":false}
+{"id":"deleted","kind":"withdrawn","question":"Is a forgotten decision recoverable?","eligible":[],"relevant":[],"citations":[],"disputed":false}

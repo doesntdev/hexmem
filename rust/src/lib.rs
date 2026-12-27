@@ -11,6 +11,7 @@ pub use lexical::Page;
 mod history;
 mod identity;
 mod jobs;
+pub mod metrics;
 mod model;
 pub use jobs::{Claim, Job, JobState, Outcome, Resolution};
 mod embedding;
