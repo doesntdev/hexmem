@@ -134,7 +134,13 @@ impl Engine {
         )
         .await?;
         if tx.execute("UPDATE spaces SET status='active' WHERE scope=? AND generation=? AND status='building'",(scope,g.id.as_str())).await?!=1{return Err(Error::Conflict)}
-        tx.execute("UPDATE outbox SET state='done',claim_id=NULL WHERE scope=? AND state IN ('pending','failed','claimed')",[scope]).await?;
+        tx.execute("DELETE FROM projection_gaps WHERE scope=?", [scope])
+            .await?;
+        tx.execute("INSERT INTO projection_gaps(scope,id,revision) SELECT h.scope,h.id,h.revision FROM heads h
+            LEFT JOIN vector_records v ON h.scope=v.scope AND h.id=v.id AND h.revision=v.revision AND v.generation=?
+            WHERE h.scope=? AND v.id IS NULL",(g.id.as_str(),scope)).await?;
+        tx.execute("UPDATE outbox SET state='done',claim_id=NULL WHERE scope=? AND state IN ('pending','failed','claimed')
+            AND NOT EXISTS (SELECT 1 FROM projection_gaps p WHERE p.scope=outbox.scope AND p.id=outbox.id)",[scope]).await?;
         lexical::bump(&tx, scope).await?;
         tx.execute(
             "UPDATE vector_records SET sealed=1 WHERE scope=? AND generation=?",

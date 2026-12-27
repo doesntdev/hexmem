@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/011_dependencies.sql"),
     include_str!("../migrations/012_archive.sql"),
     include_str!("../migrations/012b_segments.sql"),
+    include_str!("../migrations/013_projection_gaps.sql"),
 ];
 
 impl Ref {
@@ -310,6 +311,7 @@ pub(crate) async fn append(
         db.execute("UPDATE outbox SET state='superseded',claim_id=NULL WHERE scope=? AND id=? AND revision=?",prev.key()).await?;
     }
     crate::lexical::index(db, &reference, cmd).await?;
+    crate::vector::missing(db, &reference).await?;
     let (_, id, rev) = reference.key();
     db.execute(
         "INSERT INTO revisions(scope, id, revision, statement, author, recorded_at, effective_from)

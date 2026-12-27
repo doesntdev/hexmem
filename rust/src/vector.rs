@@ -70,12 +70,16 @@ pub(crate) async fn generation(
     }))
 }
 pub(crate) async fn coverage(db: &Connection, scope: &str) -> Result<Coverage> {
-    let Some(g) = generation(db, scope, "active").await? else {
+    if generation(db, scope, "active").await?.is_none() {
         return Ok(Coverage::Unavailable);
-    };
-    let mut rows=db.query("SELECT 1 FROM live_heads h LEFT JOIN vector_records v ON v.scope=h.scope
-        AND v.id=h.id AND v.revision=h.revision AND v.generation=? WHERE h.scope=? AND v.id IS NULL LIMIT 1",
-        (g.id,scope)).await?;
+    }
+    let mut rows = db
+        .query(
+            "SELECT 1 FROM projection_gaps p JOIN live_heads h
+        ON p.scope=h.scope AND p.id=h.id AND p.revision=h.revision WHERE p.scope=? LIMIT 1",
+            [scope],
+        )
+        .await?;
     Ok(if rows.next().await?.is_some() {
         Coverage::Partial
     } else {
@@ -223,6 +227,11 @@ impl Engine {
         let tx = db.transaction().await?;
         self.transition_in(&tx, a, c, "done").await?;
         publish(&tx, g, c.reference(), prepared).await?;
+        tx.execute(
+            "DELETE FROM projection_gaps WHERE scope=? AND id=? AND revision=?",
+            c.reference().key(),
+        )
+        .await?;
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         self.progress.send_replace(());
         Ok(())
@@ -291,4 +300,21 @@ impl Engine {
         let query = g.space.normalize(model.embed(text)?)?;
         self.search_partitions(a, g, query, limit).await
     }
+}
+
+/// Preserve uncertain and dead-letter statuses; only reopen a completed projection.
+pub(crate) async fn missing(db: &Connection, r: &Ref) -> Result<()> {
+    db.execute(
+        "INSERT INTO projection_gaps(scope,id,revision) VALUES(?,?,?)
+        ON CONFLICT(scope,id) DO UPDATE SET revision=excluded.revision",
+        r.key(),
+    )
+    .await?;
+    db.execute(
+        "UPDATE outbox SET state='pending',claim_id=NULL,lease_until=NULL,holder=NULL
+        WHERE scope=? AND id=? AND revision=? AND state='done'",
+        r.key(),
+    )
+    .await?;
+    Ok(())
 }

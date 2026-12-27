@@ -119,9 +119,25 @@ impl Engine {
         {
             return Err(Error::Conflict);
         }
+        let missing = tx
+            .query(
+                "SELECT 1 FROM projection_gaps WHERE scope=? AND id=? AND revision=?",
+                r.key(),
+            )
+            .await?
+            .next()
+            .await?
+            .is_some();
+        if missing {
+            crate::vector::missing(&tx, r).await?;
+        }
         lexical::bump(&tx, scope).await?;
         self.invalidate(scope);
-        tx.commit().await.map_err(|_| Error::OutcomeUnknown)
+        tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
+        if missing {
+            self.events.send_replace(());
+        }
+        Ok(())
     }
     /// A caller needs scope administration or ownership of the entire revision chain.
     pub async fn forget(&self, a: &Actor, r: &Ref) -> Result<Withdrawal> {
@@ -185,6 +201,7 @@ impl Engine {
         )
         .await?;
         for table in [
+            "projection_gaps",
             "outbox",
             "receipts",
             "terms",

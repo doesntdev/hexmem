@@ -112,3 +112,47 @@ async fn missing_staging_file_refuses_promotion_and_can_be_rebuilt() {
         1
     );
 }
+
+#[tokio::test]
+async fn restoring_a_cooled_out_record_after_model_change_requeues_its_vector() {
+    use hexmem::{Coverage, Retention};
+    let d = tempdir().unwrap();
+    let e = open(&d).await;
+    let a = e.owner();
+    let x = e.remember(&a, decision()).await.unwrap().reference;
+    let old = WordVectors::load(b"storage 1 0").unwrap();
+    let new = WordVectors::load(b"storage 0 1").unwrap();
+    e.index_pending(&a, "hexmem", &old, 1).await.unwrap();
+    e.set_retention(
+        &a,
+        &x,
+        Retention {
+            cool_at: None,
+            expire_at: Some(1),
+        },
+    )
+    .await
+    .unwrap();
+    e.stage_index(&a, "hexmem", &new, 4).await.unwrap();
+    e.activate_index(&a, "hexmem", &new.space()).await.unwrap();
+    e.set_retention(&a, &x, Retention::default()).await.unwrap();
+    assert_eq!(
+        e.search(&a, "hexmem", "storage").await.unwrap().semantic,
+        Coverage::Partial
+    );
+    assert_eq!(
+        e.index_pending(&a, "hexmem", &new, 4)
+            .await
+            .unwrap()
+            .indexed,
+        1
+    );
+    assert_eq!(
+        e.semantic_search(&a, "hexmem", &new, "storage", 1)
+            .await
+            .unwrap()
+            .hits[0]
+            .reference,
+        x
+    );
+}

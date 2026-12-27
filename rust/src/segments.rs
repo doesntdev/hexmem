@@ -219,7 +219,7 @@ impl Engine {
         let build_gen = g.clone();
         let factory = Arc::clone(&self.index);
         let q = query.clone();
-        let (hits, loaded) = tokio::task::spawn_blocking(move || -> Result<_> {
+        let result = tokio::task::spawn_blocking(move || -> Result<_> {
             let mut hits = vec![];
             let mut loaded = vec![];
             for window in windows {
@@ -246,7 +246,7 @@ impl Engine {
             Ok((hits, loaded))
         })
         .await
-        .map_err(|_| Error::Unavailable)??;
+        .map_err(|_| Error::Unavailable)?;
         let _guard = self.gate.lock().await;
         let db = self.connect().await?;
         if self.authorize(&db, a, &g.scope, Rights::READ).await? != policy
@@ -255,6 +255,33 @@ impl Engine {
         {
             return Err(Error::RefreshRequired);
         }
+        let (hits, loaded) = match result {
+            Ok(result) => result,
+            Err(err) => {
+                // A faulty candidate adapter is not evidence of lost files. Confirm each
+                // damaged blob against the still-current manifest before scheduling repair.
+                let tx = db.transaction().await?;
+                let mut changed = false;
+                for entry in &manifest.entries {
+                    if vector::read(&self.root, &entry.blob, &entry.digest, &g.space).is_ok() {
+                        continue;
+                    }
+                    tx.execute(
+                        "DELETE FROM vector_records WHERE scope=? AND generation=? AND blob_id=?",
+                        (g.scope.as_str(), g.id.as_str(), entry.blob.as_str()),
+                    )
+                    .await?;
+                    vector::missing(&tx, &entry.reference).await?;
+                    changed = true;
+                }
+                tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
+                if changed {
+                    self.segments.reset();
+                    self.events.send_replace(());
+                }
+                return Err(err);
+            }
+        };
         self.reads
             .segments
             .fetch_add(loaded.len() as u64, Ordering::Relaxed);

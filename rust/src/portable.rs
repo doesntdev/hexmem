@@ -204,6 +204,7 @@ async fn rebuild(db: &Connection, scope: &str) -> Result<()> {
             .await?;
         }
     }
+    db.execute("INSERT INTO projection_gaps(scope,id,revision) SELECT scope,id,revision FROM heads WHERE scope=?",[scope]).await?;
     lexical::bump(db, scope).await
 }
 

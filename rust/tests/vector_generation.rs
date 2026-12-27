@@ -131,8 +131,25 @@ async fn delayed_embedding_never_replaces_a_newer_record() {
     );
     assert_eq!(
         e.search(&a, "hexmem", "east").await.unwrap().hits,
-        [next.reference]
+        std::slice::from_ref(&next.reference)
     );
+    assert_eq!(
+        e.search(&a, "hexmem", "east").await.unwrap().semantic,
+        Coverage::Partial
+    );
+    assert_eq!(
+        e.index_pending(&a, "hexmem", &Axis, 8)
+            .await
+            .unwrap()
+            .indexed,
+        1
+    );
+    let fixed = e
+        .semantic_search(&a, "hexmem", &Axis, "east", 1)
+        .await
+        .unwrap();
+    assert_eq!(fixed.coverage, Coverage::Ready);
+    assert_eq!(fixed.hits[0].reference, next.reference);
 }
 
 #[tokio::test]
