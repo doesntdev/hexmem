@@ -1,11 +1,11 @@
 //! Capture commits raw evidence first. Proposals are not decisions.
+use crate::sql::Connection;
 use crate::{
     Actor, Engine, Error, Extract, Proposal, Result, Rights, Summary, history,
     store::{digest, one},
 };
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use turso::Connection;
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -54,7 +54,7 @@ pub(crate) async fn source(db: &Connection, scope: &str, id: &str) -> Result<(St
         (scope, id),
     )
     .await?;
-    let turso::Value::Blob(body) = row.get_value(1)? else {
+    let crate::sql::Value::Blob(body) = row.get_value(1)? else {
         return Err(Error::Integrity);
     };
     let body = crate::archive::decode(db, (scope, id, 0), body).await?;
@@ -82,7 +82,7 @@ impl Engine {
         automatic: bool,
     ) -> Result<Option<Learning>> {
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         self.authorize(&tx, a, scope, Rights::WRITE).await?;
         if automatic

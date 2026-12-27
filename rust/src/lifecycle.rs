@@ -1,11 +1,11 @@
 //! Expiry affects current retrieval. Withdrawal removes every revision and denies key replay.
+use crate::sql::Connection;
 use crate::{
     Actor, Engine, Error, Ref, Result, Rights, history, lexical,
     store::{digest, one},
     vector,
 };
 use serde::{Deserialize, Serialize};
-use turso::Connection;
 
 /// Optional UTC Unix second boundaries. Clearing both restores normal ranking.
 #[derive(Default, Deserialize, Serialize)]
@@ -105,7 +105,7 @@ async fn detach_event(db: &Connection, scope: &str, id: &str) -> Result<i64> {
 impl Engine {
     pub async fn set_retention(&self, a: &Actor, r: &Ref, policy: Retention) -> Result<()> {
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         let (scope, id, rev) = r.key();
         self.authorize(&tx, a, scope, Rights::ADMIN).await?;
@@ -126,7 +126,7 @@ impl Engine {
     /// A caller needs scope administration or ownership of the entire revision chain.
     pub async fn forget(&self, a: &Actor, r: &Ref) -> Result<Withdrawal> {
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         let (scope, id, rev) = r.key();
         self.authorize(&tx, a, scope, Rights::WRITE).await?;

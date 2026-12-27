@@ -1,7 +1,7 @@
+use crate::sql::{Connection, Value};
 use crate::{Actor, Address, Engine, Error, Ref, Result, Rights, history, lexical, store::one};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use turso::{Connection, Value};
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -43,7 +43,7 @@ impl Engine {
             return Err(Error::NotFound);
         }
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         self.authorize(&tx, actor, scope, Rights::WRITE).await?;
         for node in [subject, object] {

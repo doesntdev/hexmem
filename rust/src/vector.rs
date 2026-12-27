@@ -1,5 +1,6 @@
 //! A published vector has immutable bytes, a scoped manifest entry and a live head.
 //! The embedded HNSW is only a candidate generator; it never grants access.
+use crate::sql::Connection;
 use crate::{
     Actor, Claim, Embedding, Engine, Error, Outcome, Ref, Result, Rights, Space, history,
     store::digest,
@@ -11,7 +12,6 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use turso::Connection;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
@@ -191,7 +191,7 @@ impl Engine {
         values: Vec<f32>,
     ) -> Result<()> {
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         self.transition_in(&tx, a, c, "done").await?;
         if g.scope != c.reference().address.scope

@@ -1,5 +1,6 @@
 //! Logical, private workspace transfer. The live owner authenticates the exact exported
 //! bytes and current withdrawal set. A snapshot alone never authorizes its own restore.
+use crate::sql::{Connection, Value};
 use crate::{
     Actor, Address, Config, Engine, Error, Ref, Result, Rights, evidence, lexical,
     store::{digest, one},
@@ -9,7 +10,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-use turso::{Connection, Value};
 
 // Fixed table and column allowlist, in FK insertion order. No filenames or SQL from input.
 const TABLES: &[(&str, &str)] = &[
@@ -208,7 +208,7 @@ async fn rebuild(db: &Connection, scope: &str) -> Result<()> {
 }
 
 async fn populate(target: &Engine, s: &Snapshot) -> Result<()> {
-    let mut db = target.connect().await?;
+    let db = target.connect().await?;
     let tx = db.transaction().await?;
     let scope = s.scope.as_str();
     for &(name, cols) in TABLES {

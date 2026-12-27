@@ -1,7 +1,7 @@
+use crate::sql::Connection;
 use crate::{Actor, Address, Command, Engine, Error, Ref, Result, Rights};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
-use turso::Connection;
 
 #[derive(Debug, Serialize)]
 pub struct Page {
@@ -58,11 +58,28 @@ pub(crate) async fn index(db: &Connection, r: &Ref, cmd: &Command) -> Result<()>
         )
         .await?;
     }
-    let mut stmt = db
-        .prepare("INSERT INTO terms(scope,term,id,revision) VALUES(?,?,?,?)")
+    // Keep positional statements below SQLite's conservative bind count.
+    let words = words.into_iter().collect::<Vec<_>>();
+    for chunk in words.chunks(100) {
+        let markers = std::iter::repeat_n("(?,?,?,?)", chunk.len())
+            .collect::<Vec<_>>()
+            .join(",");
+        let args = chunk
+            .iter()
+            .flat_map(|w| {
+                [
+                    crate::sql::Value::from(scope),
+                    w.as_str().into(),
+                    id.into(),
+                    rev.into(),
+                ]
+            })
+            .collect::<Vec<_>>();
+        db.execute(
+            format!("INSERT INTO terms(scope,term,id,revision) VALUES {markers}"),
+            args,
+        )
         .await?;
-    for word in words {
-        stmt.execute((scope, word, id, rev)).await?;
     }
     bump(db, scope).await
 }

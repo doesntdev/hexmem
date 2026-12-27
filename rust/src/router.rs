@@ -1,11 +1,11 @@
 //! Scoped, extractive RAG. Only the host may choose local model adapters.
+use crate::sql::Connection;
 use crate::{
     Actor, Coverage, Embedding, Engine, Error, Packet, Reason, Ref, Relation, Result, Rights, Span,
     evidence, graph, ranking,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
-use turso::Connection;
 
 /// Generate an ordered extractive answer by selecting verified citations only.
 /// The engine never accepts new claims, verification labels or free-form source IDs.

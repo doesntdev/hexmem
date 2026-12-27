@@ -1,5 +1,6 @@
 //! Bounded vector working set. SQL selects a generation and current revision keys;
 //! the adapter sees numeric slots and normalized vectors, never scopes or source text.
+use crate::sql::Connection;
 use crate::{
     Actor, Address, Coverage, Engine, Error, Generation, Hit, Ref, Result, Rights, SemanticPage,
     vector,
@@ -10,7 +11,6 @@ use std::{
     path::Path,
     sync::{Arc, Mutex, atomic::Ordering},
 };
-use turso::Connection;
 
 const ROWS: usize = 128;
 const WINDOWS: usize = 4;

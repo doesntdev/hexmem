@@ -1,5 +1,5 @@
+use crate::sql::Connection;
 use crate::{Engine, Error, Result};
-use turso::Connection;
 use uuid::Uuid;
 
 /// Minted by the trusted host only. Never deserialize an Actor from a request.
@@ -94,7 +94,7 @@ impl Engine {
             return Err(Error::NotFound);
         }
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         let (by, _) = self.rights(&tx, actor, scope).await?;
         let (old, generation) = self.rights(&tx, target, scope).await?;

@@ -77,7 +77,7 @@ impl Engine {
     /// Accept one reviewed proposal once; a different correction must use `revise`.
     pub async fn accept(&self, a: &Actor, scope: &str, choice: Accept) -> Result<Receipt> {
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         self.authorize(&tx, a, scope, Rights::WRITE).await?;
         let id = choice.event.as_str();

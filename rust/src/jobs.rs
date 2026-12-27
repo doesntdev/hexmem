@@ -1,8 +1,8 @@
 //! Local owner leases. SQL, not the coalesced wake signal, is the queue.
+use crate::sql::Connection;
 use crate::{Actor, Address, Engine, Error, Ref, Result, Rights, history};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use turso::Connection;
 use uuid::Uuid;
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -100,7 +100,7 @@ impl Engine {
             return Err(Error::Invalid("invalid lease"));
         }
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         let policy = self.authorize(&tx, a, scope, Rights::ADMIN).await?;
         self.recover(&tx, scope).await?;

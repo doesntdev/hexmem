@@ -1,10 +1,10 @@
+use crate::sql::Connection;
 use crate::{
     Actor, Engine, Error, Reason, Record, Ref, Result, Rights, Walk, evidence, graph, history,
     store::one,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, sync::Mutex};
-use turso::Connection;
 use uuid::Uuid;
 
 #[derive(
@@ -63,13 +63,13 @@ impl Cursors {
     }
 }
 pub(crate) async fn generation(db: &Connection, r: &Ref) -> Result<i64> {
-    Ok(one(
+    one(
         db,
         "SELECT generation FROM scope_clock WHERE scope=?",
         [r.address.scope.as_str()],
     )
     .await?
-    .get(0)?)
+    .get(0)
 }
 impl Engine {
     pub async fn context(&self, actor: &Actor, r: &Ref, depth: Depth) -> Result<Context> {

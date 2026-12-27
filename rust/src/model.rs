@@ -5,13 +5,20 @@ use std::{ops::Range, path::PathBuf};
 pub struct Config {
     pub(crate) root: PathBuf,
     pub(crate) index: std::sync::Arc<dyn crate::IndexFactory>,
+    pub(crate) sql: std::sync::Arc<dyn crate::sql::Provider>,
 }
 impl Config {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
             index: std::sync::Arc::new(crate::VecStoreIndex),
+            sql: std::sync::Arc::new(crate::sql::Turso),
         }
+    }
+    #[must_use]
+    pub fn with_sql(mut self, provider: impl crate::sql::Provider + 'static) -> Self {
+        self.sql = std::sync::Arc::new(provider);
+        self
     }
     #[must_use]
     pub fn with_index(mut self, provider: impl crate::IndexFactory + 'static) -> Self {

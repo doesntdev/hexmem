@@ -1,6 +1,6 @@
 //! Independently checksummed zlib blocks, written in the same transaction as their source.
+use crate::sql::{Connection, Value};
 use crate::{Error, Result, store::digest};
-use turso::{Connection, Value};
 const THRESHOLD: usize = 16 * 1024;
 const MAX: usize = 16 * 1024 * 1024;
 // NUL cannot appear in a source accepted by either ingestion path.

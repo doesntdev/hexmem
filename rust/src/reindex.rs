@@ -100,7 +100,7 @@ impl Engine {
         space: &Space,
     ) -> Result<Generation> {
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         self.authorize(&db, a, scope, Rights::ADMIN).await?;
         let g = vector::generation(&db, scope, "building")
             .await?

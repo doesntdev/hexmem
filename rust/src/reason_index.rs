@@ -1,5 +1,6 @@
 //! Materialized support packets. The graph itself carries the exact revision pins.
 //! The scope clock also covers additions that did not exist when a packet was built.
+use crate::sql::Connection;
 use crate::{
     Actor, Context, Depth, Engine, Error, Ref, Result, Rights, context, history, store::one,
 };
@@ -7,7 +8,6 @@ use std::{
     collections::VecDeque,
     sync::{Mutex, atomic::Ordering},
 };
-use turso::Connection;
 use uuid::Uuid;
 
 struct Materialized {

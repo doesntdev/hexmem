@@ -1,3 +1,4 @@
+use crate::sql::{Connection, Database, IntoParams, Row};
 use crate::{
     Actor, Address, AsOf, Command, Config, Error, Indexing, Receipt, Record, Ref, Result, Rights,
     history,
@@ -5,7 +6,6 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, TryLockError};
 use tokio::sync::Mutex;
-use turso::{Connection, Database, IntoParams, Row};
 use uuid::Uuid;
 
 const MIGRATIONS: &[&str] = &[
@@ -27,11 +27,6 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/012b_segments.sql"),
 ];
 
-impl From<turso::Error> for Error {
-    fn from(e: turso::Error) -> Self {
-        Error::Storage(Box::new(e))
-    }
-}
 impl Ref {
     pub(crate) fn key(&self) -> (&str, &str, i64) {
         (&self.address.scope, &self.address.id, self.revision)
@@ -51,7 +46,7 @@ pub(crate) async fn one(db: &Connection, sql: &str, args: impl IntoParams) -> Re
 /// The host owns this handle. All operations serialize through one local gate.
 /// A connection belongs to a single operation; cancelled transactions are never reused.
 pub struct Engine {
-    db: Database,
+    db: Box<dyn Database>,
     pub(crate) index: std::sync::Arc<dyn crate::IndexFactory>,
     pub(crate) hot: crate::cache::Hot,
     pub(crate) segments: crate::segments::Pool,
@@ -109,7 +104,7 @@ fn directory(config: &Config) -> Result<File> {
     Ok(lock)
 }
 
-async fn migrate(db: &mut Connection) -> Result<()> {
+async fn migrate(db: Connection) -> Result<()> {
     let tx = db.transaction().await?;
     tx.execute(
         "CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY,digest TEXT NOT NULL)",
@@ -146,10 +141,7 @@ impl Engine {
     pub async fn open(config: Config) -> Result<Self> {
         let lock = directory(&config)?;
         let path = config.root.join("hexmem.db");
-        let db =
-            turso::Builder::new_local(path.to_str().ok_or(Error::Invalid("expected UTF-8 path"))?)
-                .build()
-                .await?;
+        let db = config.sql.open(&path).await?;
         let engine = Self {
             db,
             root: config.root,
@@ -165,15 +157,15 @@ impl Engine {
             events: tokio::sync::watch::channel(()).0,
             progress: tokio::sync::watch::channel(()).0,
         };
-        let mut connection = engine.connect().await?;
-        migrate(&mut connection).await?;
+        let connection = engine.connect().await?;
+        migrate(connection).await?;
         Ok(engine)
     }
     pub(crate) async fn connect(&self) -> Result<Connection> {
         self.reads
             .opens
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let db = self.db.connect()?;
+        let db = Connection(self.db.connect()?);
         db.execute("PRAGMA foreign_keys=ON", ()).await?;
         Ok(db)
     }
@@ -217,7 +209,7 @@ impl Engine {
             serde_json::to_vec(&(expected, cmd)).map_err(|_| Error::Invalid("command encoding"))?;
         let fingerprint = digest(&encoded);
         let _guard = self.gate.lock().await;
-        let mut db = self.connect().await?;
+        let db = self.connect().await?;
         let tx = db.transaction().await?;
         self.authorize(&tx, actor, &cmd.scope, Rights::WRITE)
             .await?;

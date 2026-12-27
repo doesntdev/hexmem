@@ -1,6 +1,6 @@
+use crate::sql::Connection;
 use crate::{Address, Error, Record, Ref, Result, store::one};
 use std::time::{SystemTime, UNIX_EPOCH};
-use turso::Connection;
 
 /// A correction supersedes earlier revisions from its effective time onward.
 #[derive(Clone, Copy, Debug)]

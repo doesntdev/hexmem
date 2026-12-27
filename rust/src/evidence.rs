@@ -1,8 +1,8 @@
+use crate::sql::Connection;
 use crate::{
     Actor, Engine, Error, Packet, Reason, Ref, Result, Rights, Span, history,
     store::{digest, one},
 };
-use turso::Connection;
 
 async fn citation(db: &Connection, r: &Ref) -> Result<Option<Span>> {
     let mut rows = db
@@ -39,7 +39,7 @@ async fn excerpt(db: &Connection, span: &Span) -> Result<String> {
         span.source.key(),
     )
     .await?;
-    let turso::Value::Blob(bytes) = row.get_value(0)? else {
+    let crate::sql::Value::Blob(bytes) = row.get_value(0)? else {
         return Err(Error::Integrity);
     };
     let bytes = crate::archive::decode(db, span.source.key(), bytes).await?;

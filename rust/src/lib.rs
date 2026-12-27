@@ -40,6 +40,7 @@ mod adapter;
 mod archive;
 mod segments;
 pub use adapter::{CandidateIndex, IndexFactory, VecStoreIndex};
+pub mod sql;
 mod store;
 
 pub use history::AsOf;
