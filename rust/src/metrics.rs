@@ -50,7 +50,7 @@ pub struct Question {
     pub citations: Vec<String>,
     pub disputed: bool,
 }
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Sample {
     pub id: String,
@@ -221,9 +221,118 @@ pub fn report(dir: &Path, suite: &str) -> Check<Value> {
     let samples =
         lines::<Sample>(&fs::read(dir.join("samples.jsonl")).map_err(|_| "missing samples")?)?;
     let mut result = evaluate(&m, &questions, &samples)?;
-    if suite != "mixed" {
-        return Err("unknown suite");
+    match suite {
+        "mixed" => (),
+        "scale" => result["inventory"] = json!(scale(dir, &m, &samples)?),
+        _ => return Err("unknown suite"),
     }
     result["suite"] = json!(suite);
     Ok(result)
+}
+
+#[derive(Debug, Serialize)]
+pub struct Volume {
+    pub files: u64,
+    pub bytes: u64,
+    pub partitions: usize,
+}
+
+/// Audit the actual logical source material, not the nominal capacity of a volume.
+/// Repeated aligned blocks, whitespace/NUL padding and duplicate versions earn no extra bytes.
+pub fn distinct_sources(dir: &Path, partitions: &[String]) -> Check<Volume> {
+    use sha2::{Digest, Sha256};
+    let root = dir.join("sources");
+    if !root.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Err("missing source inventory");
+    }
+    let mut hashes = std::collections::HashSet::<[u8; 32]>::new();
+    let mut seen = BTreeSet::new();
+    let mut bytes = 0u64;
+    let mut files = 0u64;
+    for p in partitions {
+        if p.is_empty()
+            || p.len() > 128
+            || !p
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            || !seen.insert(p)
+        {
+            return Err("invalid partition");
+        }
+        let path = root.join(p);
+        if !path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err("missing partition");
+        }
+        let start = files;
+        for entry in fs::read_dir(path).map_err(|_| "unreadable partition")? {
+            let entry = entry.map_err(|_| "unreadable source")?;
+            let meta = entry
+                .path()
+                .symlink_metadata()
+                .map_err(|_| "invalid source")?;
+            if !meta.is_file() || meta.len() > 16 * 1024 * 1024 {
+                return Err("invalid source asset");
+            }
+            let body = fs::read(entry.path()).map_err(|_| "unreadable source")?;
+            if Some(crate::store::digest(&body).as_str()) != entry.file_name().to_str() {
+                return Err("source digest mismatch");
+            }
+            let text = std::str::from_utf8(&body)
+                .map_err(|_| "invalid text")?
+                .trim_matches(|c: char| c == '\0' || c.is_whitespace());
+            if text.is_empty() {
+                return Err("blank source");
+            }
+            for block in text.as_bytes().chunks(65536) {
+                if block.iter().all(|b| b.is_ascii_whitespace() || *b == 0) {
+                    continue;
+                }
+                let hash: [u8; 32] = Sha256::digest(block).into();
+                if hashes.insert(hash) {
+                    bytes = bytes
+                        .checked_add(block.len() as u64)
+                        .ok_or("volume overflow")?;
+                }
+            }
+            files += 1;
+        }
+        if start == files {
+            return Err("empty partition");
+        }
+    }
+    Ok(Volume {
+        files,
+        bytes,
+        partitions: seen.len(),
+    })
+}
+
+pub fn scale(dir: &Path, m: &Manifest, observations: &[Sample]) -> Check<Volume> {
+    for lane in LANES {
+        for workload in ["cold", "hot", "skewed", "updates", "restart"] {
+            if !observations
+                .iter()
+                .any(|s| s.workload == workload && s.lane == lane)
+            {
+                return Err("incomplete scale workloads");
+            }
+        }
+    }
+    if m.partitions.len() < 2
+        || m.partitions.iter().any(|p| {
+            !observations
+                .iter()
+                .any(|s| s.workload == "cold" && &s.partition == p && !s.returned.is_empty())
+        })
+    {
+        return Err("inactive or unobserved partition");
+    }
+    let volume = distinct_sources(dir, &m.partitions)?;
+    if m.source_bytes != volume.bytes || m.records != volume.files {
+        return Err("source inventory mismatch");
+    }
+    if volume.bytes < 1_000_000_000_000 {
+        return Err("distinct volume below one terabyte");
+    }
+    Ok(volume)
 }
