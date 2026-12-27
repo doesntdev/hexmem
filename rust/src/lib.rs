@@ -21,7 +21,11 @@ mod reindex;
 pub use reindex::Staging;
 mod router;
 pub use router::{CitationGenerator, Grounded, Match};
+mod inference;
 mod ranking;
+pub use inference::{Extract, LeadLine, Proposal, Summary, TaggedLines};
+mod capture;
+pub use capture::{LearnState, Learning, SourceEvent};
 mod store;
 
 pub use history::AsOf;
