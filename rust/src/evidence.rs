@@ -42,6 +42,7 @@ async fn excerpt(db: &Connection, span: &Span) -> Result<String> {
     let turso::Value::Blob(bytes) = row.get_value(0)? else {
         return Err(Error::Integrity);
     };
+    let bytes = crate::archive::decode(db, span.source.key(), bytes).await?;
     if digest(&bytes) != span.digest || span.bytes.is_empty() {
         return Err(Error::Integrity);
     }

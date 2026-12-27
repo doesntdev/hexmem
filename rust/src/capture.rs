@@ -57,6 +57,7 @@ pub(crate) async fn source(db: &Connection, scope: &str, id: &str) -> Result<(St
     let turso::Value::Blob(body) = row.get_value(1)? else {
         return Err(Error::Integrity);
     };
+    let body = crate::archive::decode(db, (scope, id, 0), body).await?;
     if digest(&body) != row.get::<String>(2)? {
         return Err(Error::Integrity);
     }
@@ -118,8 +119,9 @@ impl Engine {
         } else {
             let id = Uuid::new_v4().to_string();
             let now = history::tick(&tx).await?;
+            let body = crate::archive::encode(&tx, (scope, &id, 0), event.text.as_bytes()).await?;
             tx.execute("INSERT INTO source_events(scope,id,actor,request_key,origin,body,digest,recorded_at)
-                VALUES(?,?,?,?,?,?,?,?)",(scope,id.as_str(),a.name.as_str(),event.key.as_str(),event.origin.as_str(),event.text.as_bytes(),hash,now)).await?;
+                VALUES(?,?,?,?,?,?,?,?)",(scope,id.as_str(),a.name.as_str(),event.key.as_str(),event.origin.as_str(),body,hash,now)).await?;
             id
         };
         let result = status(&tx, scope, &id).await?;

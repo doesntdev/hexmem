@@ -19,6 +19,10 @@ const TABLES: &[(&str, &str)] = &[
         "id,revision,statement,author,recorded_at,effective_from",
     ),
     ("sources", "id,revision,origin,digest,body"),
+    (
+        "archive_blocks",
+        "id,revision,compressed,original_bytes,checksum",
+    ),
     ("evidence", "id,revision,relation,start_byte,end_byte"),
     ("aliases", "alias,id,revision"),
     (
@@ -39,6 +43,7 @@ enum Cell {
     Number(i64),
     Text(String),
     Utf8Blob(String),
+    Binary(Vec<u8>),
     Null,
 }
 impl Cell {
@@ -47,9 +52,10 @@ impl Cell {
             Value::Null => Self::Null,
             Value::Integer(i) => Self::Number(i),
             Value::Text(s) => Self::Text(s),
-            Value::Blob(bytes) => {
-                Self::Utf8Blob(String::from_utf8(bytes).map_err(|_| Error::Integrity)?)
-            }
+            Value::Blob(bytes) => match String::from_utf8(bytes) {
+                Ok(s) => Self::Utf8Blob(s),
+                Err(error) => Self::Binary(error.into_bytes()),
+            },
             _ => return Err(Error::Integrity),
         })
     }
@@ -58,6 +64,7 @@ impl Cell {
             Self::Number(i) => Value::Integer(*i),
             Self::Text(s) => Value::Text(s.clone()),
             Self::Utf8Blob(s) => Value::Blob(s.as_bytes().into()),
+            Self::Binary(v) => Value::Blob(v.clone()),
             Self::Null => Value::Null,
         }
     }
@@ -88,10 +95,10 @@ async fn select(db: &Connection, scope: &str, table: &str, cols: &str) -> Result
     Ok(result)
 }
 async fn verify_sources(db: &Connection, scope: &str) -> Result<()> {
-    for table in ["sources", "source_events"] {
+    for (table, revision) in [("sources", "revision"), ("source_events", "0")] {
         let mut rows = db
             .query(
-                format!("SELECT digest,body FROM {table} WHERE scope=?"),
+                format!("SELECT digest,body,id,{revision} FROM {table} WHERE scope=?"),
                 [scope],
             )
             .await?;
@@ -99,6 +106,9 @@ async fn verify_sources(db: &Connection, scope: &str) -> Result<()> {
             let Value::Blob(body) = row.get_value(1)? else {
                 return Err(Error::Integrity);
             };
+            let body =
+                crate::archive::decode(db, (scope, &row.get::<String>(2)?, row.get(3)?), body)
+                    .await?;
             if digest(&body) != row.get::<String>(0)? {
                 return Err(Error::Integrity);
             }

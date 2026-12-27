@@ -10,6 +10,7 @@ readme = "README.md"
 default-run = "hexmem"
 
 [dependencies]
+miniz_oxide = "0.8"
 axum = {version="0.8",default-features=false,features=["http1","json","tokio"]}
 subtle="2.6"
 vecstore = { version = "=1.0.0", default-features = false }

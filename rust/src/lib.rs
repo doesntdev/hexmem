@@ -35,6 +35,8 @@ mod portable;
 pub use cache::ReadStats;
 mod reason_index;
 pub use reason_index::Project;
+mod archive;
+mod segments;
 mod store;
 
 pub use history::AsOf;

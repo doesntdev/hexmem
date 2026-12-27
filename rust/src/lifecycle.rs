@@ -86,6 +86,11 @@ async fn detach_event(db: &Connection, scope: &str, id: &str) -> Result<i64> {
     // Independent accepted siblings keep only their own pinned evidence access.
     deny_keys(db, scope, "event", &event).await?;
     db.execute(
+        "DELETE FROM archive_blocks WHERE scope=? AND id=? AND revision=0",
+        (scope, event.as_str()),
+    )
+    .await?;
+    db.execute(
         "DELETE FROM accepted WHERE scope=? AND event=?",
         (scope, event.as_str()),
     )
@@ -157,6 +162,7 @@ impl Engine {
         if head != rev {
             return Err(Error::Conflict);
         }
+        self.segments.reset();
         let retained_references = detach_event(&tx, scope, id).await?;
         deny_keys(&tx, scope, "memory", id).await?;
         let tick = history::tick(&tx).await?;
@@ -186,6 +192,7 @@ impl Engine {
             "vector_records",
             "vector_files",
             "evidence",
+            "archive_blocks",
             "sources",
             "heads",
             "revisions",

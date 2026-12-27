@@ -8,6 +8,7 @@ pub(crate) struct Counters {
     pub shared: AtomicU64,
     pub local: AtomicU64,
     pub reason: AtomicU64,
+    pub segments: AtomicU64,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct ReadStats {
@@ -15,6 +16,7 @@ pub struct ReadStats {
     pub shared_hits: u64,
     pub task_hits: u64,
     pub reason_hits: u64,
+    pub segments_loaded: u64,
 }
 impl Engine {
     pub fn read_stats(&self) -> ReadStats {
@@ -23,6 +25,7 @@ impl Engine {
             shared_hits: self.reads.shared.load(Ordering::Relaxed),
             task_hits: self.reads.local.load(Ordering::Relaxed),
             reason_hits: self.reads.reason.load(Ordering::Relaxed),
+            segments_loaded: self.reads.segments.load(Ordering::Relaxed),
         }
     }
 }
@@ -135,6 +138,7 @@ impl Engine {
     pub async fn trim_cache(&self) {
         let _guard = self.gate.lock().await;
         self.reasons.reset();
+        self.segments.reset();
         *self.hot.0.lock().unwrap_or_else(|err| err.into_inner()) = Directory::default();
     }
 }

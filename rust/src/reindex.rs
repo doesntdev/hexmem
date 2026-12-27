@@ -135,6 +135,12 @@ impl Engine {
         if tx.execute("UPDATE spaces SET status='active' WHERE scope=? AND generation=? AND status='building'",(scope,g.id.as_str())).await?!=1{return Err(Error::Conflict)}
         tx.execute("UPDATE outbox SET state='done',claim_id=NULL WHERE scope=? AND state IN ('pending','failed','claimed')",[scope]).await?;
         lexical::bump(&tx, scope).await?;
+        tx.execute(
+            "UPDATE vector_records SET sealed=1 WHERE scope=? AND generation=?",
+            (scope, g.id.as_str()),
+        )
+        .await?;
+        self.segments.reset();
         self.invalidate(scope);
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         Ok(g)

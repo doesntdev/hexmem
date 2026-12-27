@@ -1,7 +1,7 @@
 //! A published vector has immutable bytes, a scoped manifest entry and a live head.
 //! The embedded HNSW is only a candidate generator; it never grants access.
 use crate::{
-    Actor, Address, Claim, Embedding, Engine, Error, Outcome, Ref, Result, Rights, Space, history,
+    Actor, Claim, Embedding, Engine, Error, Outcome, Ref, Result, Rights, Space, history,
     store::digest,
 };
 use serde::Serialize;
@@ -13,7 +13,6 @@ use std::{
 };
 use turso::Connection;
 use uuid::Uuid;
-use vecstore::{Distance, store::hnsw_backend::HnswBackend};
 
 #[derive(Clone, Debug, Serialize, Eq, PartialEq)]
 pub struct Generation {
@@ -114,6 +113,7 @@ pub(crate) async fn persist(
         return Err(Error::Conflict);
     }
     let vector = g.space.normalize(values)?;
+    let bucket = crate::segments::bucket(&vector);
     let bytes: Vec<u8> = vector.into_iter().flat_map(f32::to_le_bytes).collect();
     let blob = Uuid::new_v4().to_string();
     let path = path_for(root, &blob)?;
@@ -127,9 +127,9 @@ pub(crate) async fn persist(
         (scope, id, blob.as_str()),
     )
     .await?;
-    db.execute("INSERT INTO vector_records(scope,generation,id,revision,blob_id,digest) VALUES(?,?,?,?,?,?)
-        ON CONFLICT(scope,generation,id) DO UPDATE SET revision=excluded.revision,blob_id=excluded.blob_id,digest=excluded.digest",
-        (scope,g.id.as_str(),id,rev,blob,digest(&bytes))).await?;
+    db.execute("INSERT INTO vector_records(scope,generation,id,revision,blob_id,digest,bucket) VALUES(?,?,?,?,?,?,?)
+        ON CONFLICT(scope,generation,id) DO UPDATE SET revision=excluded.revision,blob_id=excluded.blob_id,digest=excluded.digest,bucket=excluded.bucket,sealed=0",
+        (scope,g.id.as_str(),id,rev,blob,digest(&bytes),bucket)).await?;
     Ok(())
 }
 
@@ -264,73 +264,6 @@ impl Engine {
             return Err(Error::Unavailable);
         }
         let query = g.space.normalize(model.embed(text)?)?;
-        let _guard = self.gate.lock().await;
-        let db = self.connect().await?;
-        self.authorize(&db, a, scope, Rights::READ).await?;
-        if generation(&db, scope, "active").await?.as_ref() != Some(&g) {
-            return Err(Error::RefreshRequired);
-        }
-        let mut rows=db.query("SELECT v.id,v.revision,v.blob_id,v.digest FROM vector_records v JOIN live_heads h
-            ON v.scope=h.scope AND v.id=h.id AND v.revision=h.revision WHERE v.scope=? AND v.generation=? ORDER BY v.id",
-            (scope,g.id.as_str())).await?;
-        let mut items = vec![];
-        while let Some(row) = rows.next().await? {
-            let r = Ref {
-                address: Address {
-                    scope: scope.into(),
-                    id: row.get(0)?,
-                },
-                revision: row.get(1)?,
-            };
-            items.push((r, row.get::<String>(2)?, row.get::<String>(3)?));
-        }
-        drop(rows);
-        let root = self.root.clone();
-        let space = g.space.clone();
-        let hits = tokio::task::spawn_blocking(move || nearest(&root, &space, items, query, limit))
-            .await
-            .map_err(|_| Error::Unavailable)??;
-        Ok(SemanticPage {
-            generation: g,
-            hits,
-            coverage: coverage(&db, scope).await?,
-        })
+        self.search_partitions(a, g, query, limit).await
     }
-}
-
-fn nearest(
-    root: &Path,
-    space: &Space,
-    items: Vec<(Ref, String, String)>,
-    query: Vec<f32>,
-    limit: usize,
-) -> Result<Vec<Hit>> {
-    if items.is_empty() {
-        return Ok(vec![]);
-    }
-    let mut index =
-        HnswBackend::new(space.dimensions, Distance::Cosine).map_err(|_| Error::Unavailable)?;
-    for (i, (_, blob, sum)) in items.iter().enumerate() {
-        index
-            .insert(i.to_string(), &read(root, blob, sum, space)?)
-            .map_err(|_| Error::Unavailable)?;
-    }
-    let mut hits = vec![];
-    for (key, distance) in index.search(&query, limit.min(items.len())) {
-        let i = key.parse::<usize>().map_err(|_| Error::Integrity)?;
-        let reference = items.get(i).ok_or(Error::Integrity)?.0.clone();
-        if !distance.is_finite() {
-            return Err(Error::Integrity);
-        }
-        hits.push(Hit {
-            reference,
-            score: (1. - distance).clamp(-1., 1.),
-        });
-    }
-    hits.sort_by(|x, y| {
-        y.score
-            .total_cmp(&x.score)
-            .then(x.reference.address.id.cmp(&y.reference.address.id))
-    });
-    Ok(hits)
 }

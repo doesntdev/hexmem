@@ -23,6 +23,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/010b_forget_receipts.sql"),
     include_str!("../migrations/010c_exports.sql"),
     include_str!("../migrations/011_dependencies.sql"),
+    include_str!("../migrations/012_archive.sql"),
+    include_str!("../migrations/012b_segments.sql"),
 ];
 
 impl From<turso::Error> for Error {
@@ -51,6 +53,7 @@ pub(crate) async fn one(db: &Connection, sql: &str, args: impl IntoParams) -> Re
 pub struct Engine {
     db: Database,
     pub(crate) hot: crate::cache::Hot,
+    pub(crate) segments: crate::segments::Pool,
     pub(crate) reasons: crate::reason_index::Reasons,
     pub(crate) reads: crate::cache::Counters,
     pub(crate) root: std::path::PathBuf,
@@ -150,6 +153,7 @@ impl Engine {
             root: config.root,
             reads: Default::default(),
             hot: Default::default(),
+            segments: Default::default(),
             reasons: Default::default(),
             session: Uuid::new_v4(),
             gate: Mutex::new(()),
@@ -325,9 +329,10 @@ pub(crate) async fn append(
     )
     .await?;
     let body = cmd.source.as_bytes();
+    let encoded = crate::archive::encode(db, reference.key(), body).await?;
     db.execute(
         "INSERT INTO sources(scope,id,revision,origin,digest,body) VALUES(?,?,?,?,?,?)",
-        (scope, id, rev, cmd.origin.as_str(), digest(body), body),
+        (scope, id, rev, cmd.origin.as_str(), digest(body), encoded),
     )
     .await?;
     if let Some(range) = &cmd.rationale {
