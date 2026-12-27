@@ -13,7 +13,7 @@ use std::{
 #[command(
     version,
     about = "HexMem, preserve understanding.",
-    after_help = "Commands: init, mcp, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
+    after_help = "Commands: init, mcp, serve, export, restore, forget, purge, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
 )]
 struct Options {
     /// Host-controlled data directory. Must be private on Unix.
@@ -29,6 +29,9 @@ struct Options {
     snapshot: Option<PathBuf>,
     #[arg(long)]
     destination: Option<PathBuf>,
+    /// HTTP only. The default asks the OS for a free loopback port.
+    #[arg(long, default_value_t = 0)]
+    port: u16,
     operation: String,
 }
 
@@ -45,7 +48,7 @@ pub async fn run() -> Result<()> {
     if options.operation != "init" && !options.root.join("hexmem.db").is_file() {
         return Err(Error::Invalid("run init first"));
     }
-    let engine = Engine::open(Config::new(options.root)).await?;
+    let engine = Engine::open(Config::new(&options.root)).await?;
     let actor = engine.principal("local-agent")?;
     if options.operation == "init" {
         engine
@@ -113,6 +116,9 @@ pub async fn run() -> Result<()> {
         scope,
         model,
     };
+    if options.operation == "serve" {
+        return crate::http::serve(session, &options.root, options.port).await;
+    }
     if options.operation == "mcp" {
         return mcp::serve(&session).await;
     }

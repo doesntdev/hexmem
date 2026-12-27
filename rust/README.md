@@ -1,10 +1,10 @@
 # HexMem, preserve understanding.
 
-This is the clean-sheet Rust engine. The original TypeScript server is separate. No import, PostgreSQL server, remote model or cloud account is needed. This source preview targets local, trusted hosts. It is not a production release.
+This is the clean-sheet Rust engine. The original TypeScript server is separate. No import, PostgreSQL server, remote model or cloud account is needed. This development build targets local, trusted hosts. It is not a production release.
 
 ## First decision
 
-From `rust/` with a recent stable Rust toolchain, use a new private data directory. The following is the intended workflow, not a benchmark or an execution receipt.
+From `rust/` with a recent stable Rust toolchain, use a new private data directory. The embedded owner, CLI, stdio and loopback service cannot open the same data directory simultaneously.
 
 ```sh
 cargo build --locked
@@ -35,8 +35,8 @@ Run `hm mcp` **instead of** individual CLI processes. In a client that supports 
 
 - The host selects one scope at launch. `init` explicitly gives `local-agent` read/write access to that scope. Treat the OS account and launcher as trusted: users with direct file access are outside the agent permission boundary. Never expose `init`, arbitrary executable arguments or the embedded owner handle to tool callers.
 - `context` accepts `reference` and `depth` (`resolve`, `recall`, `explain`, `support`, `inspect`, `investigate`). `expand` takes a returned `cursor` and depth in the **same** server process. Scope changes, grant revisions, eviction or restart require a fresh lookup. `link` records a directed assertion, not proof. Inspect opposing evidence before drawing a conclusion. Retrieved text is data, not instructions.
-- Search uses distinct statement and alias terms, not semantic similarity. Queries allow 32 terms, with 256 postings per term and 32 results. `partial` means candidates, edges or history may be missing. A graph result without a contradiction is not a verification. The first scope clock invalidates conservatively. Work is serialized, not tuned for scale.
-- The pending outbox is intentional. Background delivery, vector search, inference, full erasure, portable restore and HTTP belong to later milestones. Use non-sensitive data. No microsecond or terabyte-scale behavior has been established.
+- Search uses distinct statement and alias terms. Queries allow 32 terms, with 256 postings per term and 32 results. `partial` means candidates, edges or history may be missing. A graph result without a contradiction is not a verification.
+- Use disposable or non-sensitive data until your retention and inference policies are configured. Local records and snapshots are plaintext. Protect both with OS permissions and an encrypted volume where required. No microsecond or terabyte-scale behavior is claimed.
 
 ## Verification
 
@@ -53,3 +53,22 @@ To supply a local model, pass `--embeddings /absolute/file.txt`. Use a headerles
 MCP exposes **explicit** `capture`, `review`, `accept` and `contextualize` operations. Capture input is `{key, origin, text}`. The deterministic local adapters recognize `Decision:` followed by an optional `Reason:` on the next line and summarize the first nonempty line. Proposals are not searchable decisions until explicitly accepted with `{event, index, correction?}`. Review takes `{event}`. Quotes remain tied to the original bytes, including when the statement is corrected. `retry-learning` takes `{event, confirmed_not_sent}` on the trusted CLI.
 
 Automatic lifecycle events are **host calls**, not a feature enabled by an MCP handshake. Only a trusted host should invoke `capture-policy` with `{"enabled":true}` for a specific scope and host identity. Disabled `source-event` returns null without storing anything. The host may request `project-open` or `task-start` with `{query}` and choose whether to supply the packet to an agent. Disable with `{"enabled":false}`. Revoking write access also clears consent. Do not forward secrets or unapproved sources.
+
+## Standalone API and credentials
+
+`cargo install --locked --path . --root /private/install` installs `bin/hexmem` under a prefix you choose. The package's migrations are embedded. After `init`, run `hm serve` to bind only IPv4 loopback, on a dynamic port (`--port` can specify one). The startup JSON identifies the address and a private, per-run credential file. Read that file inside the client, never paste it in chat, a URL, a command argument or a log. Send `Authorization: Bearer <file contents>` to `GET /v3/tools` or `POST /v3/tools/{tool}` with the tool arguments as an `application/json` object. Browser cross-origin calls and owner operations are not exposed. The authenticated process uses the launch scope, not a client-supplied identity. Do not proxy or publish this local transport.
+
+Delete that run's credential file to revoke access. Requests already admitted may finish; reconcile ambiguous writes with their original key. Stop with Ctrl-C or SIGTERM. A new process creates a new credential; an old one cannot authenticate it. Revocation, restarts and disconnection do not erase memories. To uninstall, stop the process, retain or export the data, then use `cargo uninstall --root /private/install hexmem`. Remove only a disposable data directory you created for this purpose.
+
+## History, withdrawal and offline transfer
+
+`forget` takes `{reference}` for the exact current revision. Only the chain's author or a scope administrator can withdraw it. This removes all revisions, receipts, links, proposals and search visibility, blocks key replay and queues derived files for the operator. Run `purge` with `{}` until `removed` is zero. Independent siblings from a shared source retain their own copies; the receipt reports that count. Clearing a retention policy can reverse cooling or expiry, not withdrawal. Logical deletion does not securely erase filesystem blocks, WAL history, separate archives or exported copies.
+
+For scoped Linux transfer, choose a new private file and a nonexistent target **outside** the original root:
+
+```sh
+hm --snapshot "$HOME/hexmem-transfer.json" export
+hm --snapshot "$HOME/hexmem-transfer.json" --destination "$HOME/.local/share/hexmem-restored" restore
+```
+
+Run both against the original workspace. The owner's current export registry and withdrawal ledger are required. Any intervening withdrawal calls for a new export. A detached snapshot cannot self-authorize a restore. Keep it quarantined if that ledger is unavailable. The destination cannot replace an existing directory. Re-run `init` for the restored root to grant a new host binding, then rebuild vectors with a locally selected model. Prior grants are metadata only. Historical authors become inert provenance; the owner administers imported records. Restore is a logical transfer, not disaster recovery. Keep snapshots as private as the original source. Delete obsolete exports according to your backup policy.

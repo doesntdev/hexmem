@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod cli;
+mod http;
 mod mcp;
 mod tools;
 

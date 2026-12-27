@@ -4,8 +4,14 @@ version = "3.0.0-dev.1"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
+description = "Evidence-backed, local-first memory for AI agents"
+repository = "https://github.com/doesntdev/hexmem"
+readme = "README.md"
+default-run = "hexmem"
 
 [dependencies]
+axum = {version="0.8",default-features=false,features=["http1","json","tokio"]}
+subtle="2.6"
 vecstore = { version = "=1.0.0", default-features = false }
 clap = { version = "4", features = ["derive"] }
 schemars = { version = "1", features = ["derive"] }
@@ -13,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "net", "signal"] }
 turso = { version = "=0.8.4", default-features = false }
 uuid = { version = "1", features = ["serde", "v4"] }
 
