@@ -13,7 +13,7 @@ use std::{
 #[command(
     version,
     about = "HexMem, preserve understanding.",
-    after_help = "Commands: init, mcp, tools, jobs, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand. Tool commands accept one JSON object on stdin."
+    after_help = "Commands: init, mcp, tools, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand. Tool commands accept one JSON object on stdin."
 )]
 struct Options {
     /// Host-controlled data directory. Must be private on Unix.
@@ -22,6 +22,9 @@ struct Options {
     /// One project per session, never chosen by tool input.
     #[arg(long)]
     scope: String,
+    /// Explicit local word vector file. Never downloaded or inferred.
+    #[arg(long)]
+    embeddings: Option<PathBuf>,
     operation: String,
 }
 
@@ -45,6 +48,28 @@ pub async fn run() -> Result<()> {
             .set_grant(&engine.owner(), &scope, &actor, Rights::WRITE)
             .await?;
         println!("{}", serde_json::json!({"initialized":true,"scope":scope}));
+        return Ok(());
+    }
+    let model = options
+        .embeddings
+        .map(|file| hexmem::WordVectors::load(&std::fs::read(file)?))
+        .transpose()?;
+    if matches!(options.operation.as_str(), "stage" | "activate" | "index") {
+        use hexmem::Embedding;
+        let m = model
+            .as_ref()
+            .ok_or(Error::Invalid("provide --embeddings"))?;
+        let owner = engine.owner();
+        let output = match options.operation.as_str() {
+            "stage" => {
+                serde_json::json!({"active":false,"staging":engine.stage_index(&owner,&scope,m,128).await?})
+            }
+            "activate" => {
+                serde_json::json!({"active":true,"generation":engine.activate_index(&owner,&scope,&m.space()).await?})
+            }
+            _ => serde_json::json!(engine.index_pending(&owner, &scope, m, 128).await?),
+        };
+        println!("{output}");
         return Ok(());
     }
     let session = Session {

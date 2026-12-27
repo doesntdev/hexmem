@@ -17,6 +17,8 @@ mod embedding;
 pub use embedding::{Embedding, Space, WordVectors};
 mod vector;
 pub use vector::{Coverage, Generation, Hit, IndexProgress, SemanticPage};
+mod reindex;
+pub use reindex::Staging;
 mod store;
 
 pub use history::AsOf;
