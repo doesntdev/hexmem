@@ -1,0 +1,33 @@
+case,expected_decision,full_question,no_shared_keywords
+0,Check the payment status before retrying a timeout.,What is the rule for payment retry timeout and why?,avoid double billing
+1,Keep the CSV export alongside the new API.,What is the rule for CSV export API and why?,spreadsheet download
+2,Move database snapshots to a second region.,What is the rule for database snapshots and why?,offsite backups
+3,Require a physical security key for administrator accounts.,What is the rule for administrator security key and why?,hardware authentication
+4,Use compact electric cars for the delivery fleet.,What is the rule for electric delivery fleet and why?,battery powered vehicles
+5,Close the warehouse whenever lightning is nearby.,What is the rule for warehouse lightning and why?,thunderstorm shutdown
+6,Reject photographs with visible faces before publication.,What is the rule for photographs faces publication and why?,portrait privacy
+7,Send reminders by text message the day before appointments.,What is the rule for appointment reminders text and why?,SMS alerts
+8,Serve vegetarian meals at the conference dinner.,What is the rule for vegetarian conference dinner and why?,meatless food
+9,Move the school start time one hour later.,What is the rule for school start time and why?,delayed classes
+10,Refund train tickets when service is cancelled.,What is the rule for train tickets cancelled and why?,rail reimbursement
+11,Add subtitles to every recorded lecture.,What is the rule for lecture subtitles and why?,video captions
+12,Keep the spare insulin in a refrigerator.,What is the rule for insulin refrigerator and why?,medication cooling
+13,Install rooftop solar panels on the office.,What is the rule for rooftop solar panels and why?,photovoltaic electricity
+14,Use a bicycle courier for parcels within town.,What is the rule for bicycle courier and why?,bike messenger
+15,Replace paper receipts with emailed ones.,What is the rule for paper receipts and why?,digital invoices
+16,Use wool blankets for guests in the mountain huts.,What is the rule for wool blankets and why?,warm bedding
+17,Put the address book behind an employee login.,What is the rule for employee address book and why?,restricted contacts
+18,Switch to oat milk for the espresso bar.,What is the rule for oat milk espresso and why?,lactose free coffee
+19,Store the emergency maps on the device.,What is the rule for emergency maps device and why?,offline navigation
+20,Route large file uploads through a resumable protocol.,What is the rule for resumable file uploads and why?,interrupted transfers
+21,Cancel outdoor tennis matches when it rains.,What is the rule for outdoor tennis rains and why?,weather postponement
+22,Encrypt patient records before archiving.,What is the rule for encrypt patient records and why?,medical data protection
+23,Put quiet study rooms on the top floor of the library.,What is the rule for quiet study rooms and why?,silent reading spaces
+24,Use reusable glass bottles for drinking water.,What is the rule for reusable glass bottles and why?,plastic waste reduction
+25,Replace broken street lamps with LEDs.,What is the rule for street lamps LEDs and why?,efficient illumination
+26,Keep museum entry cheap for families with children.,What is the rule for museum entry children and why?,discounted admission
+27,Schedule a fire drill every three months.,What is the rule for fire drill schedule and why?,quarterly evacuation exercise
+28,Retire the old Android app after the mobile website launches.,What is the rule for Android app retire and why?,smartphone software sunset
+29,Require written permission before adopting a dog.,What is the rule for permission adopting dog and why?,pet consent
+30,Keep wet paint supplies away from the playground.,What is the rule for wet paint playground and why?,child safety coatings
+31,Use overnight shipping for fresh fish.,What is the rule for overnight shipping fish and why?,seafood express freight

@@ -188,6 +188,19 @@
     details[open] .icon { transform: rotate(180deg); color: var(--rust); }
     details p, .steps p, .quick-title .version { font-size: 1.05rem; line-height: 1.52; max-width: 31em; }
     details p { margin: 0 1.55rem 1.45rem 0; text-wrap: pretty; }
+    .benchmarks { display: grid; grid-template-columns: .84fr 1.16fr; align-items: center; gap: clamp(3rem,7vw,7rem); padding-block: var(--air); border-bottom: 1px solid var(--line); }
+    .benchmarks h2 { font-size: clamp(2.5rem,4.4vw,4rem); }
+    .benchmarks h2 span { display: block; color: var(--signal); }
+    .benchmarks p { color: var(--quiet); font-size: clamp(1.05rem,1.35vw,1.22rem); line-height: 1.5; margin-top: 1.2rem; max-width: 33em; text-wrap: pretty; }
+    .benchmarks strong { color: var(--text); font-weight: 650; }
+    .benchmarks table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: clamp(1.06rem,1.48vw,1.35rem); }
+    .benchmarks caption { text-align: left; font-weight: 620; font-size: 1.15rem; padding-bottom: 1.15rem; }
+    .benchmarks tr { border-bottom: 1px solid var(--line); }
+    .benchmarks :is(th,td) { font-weight: 520; padding: .8rem 0; text-align: right; }
+    .benchmarks th:first-child { text-align: left; }
+    .benchmarks thead th { color: var(--quiet); font-size: .9em; }
+    .benchmarks tbody tr:last-child > * { color: var(--signal); font-weight: 670; }
+    .benchmarks .conditions { font-size: .97rem; color: var(--muted); margin-top: 1rem; }
     .start-section { align-items: start; grid-template-columns: .84fr 1.16fr; }
     .quick-title { position: sticky; top: 3.5rem; }
     .quick-title .version { margin-top: 1.1rem; color: var(--muted); font-size: 1rem; }
@@ -260,13 +273,13 @@
       .pitch { padding-block: 4.3rem 4.8rem; }
       .pitch p { font-size: 1.125rem; }
       .portrait { left: 54%; width: 47vw; }
-      .demo, .start-section { gap: 4.5vw; grid-template-columns: .9fr 1.1fr; }
+      .demo, .benchmarks, .start-section { gap: 4.5vw; grid-template-columns: .9fr 1.1fr; }
       .anatomy { grid-template-columns: .86fr 1.14fr; gap: 0 4vw; }
       .memo { --pad: 1.75rem; }
     }
     @media (max-width: 54rem) {
       .masthead { padding-block: 1.25rem; }
-      nav { font-size: .95rem; gap: 1.35rem; }
+      nav { font-size: .95rem; gap: .875rem; }
       .brand { font-size: 1.4rem; gap: .4rem; }
       .logo { width: 2.1rem; height: 2.1rem; }
       .repo { padding: .55rem .8rem; }
@@ -280,7 +293,7 @@
       .specs li { gap: .55rem; }
       .specs :is(.icon, .solid) { width: 1.55rem; height: 1.55rem; }
       .specs li:nth-child(3) .solid { width: 1.78rem; height: 1.78rem; }
-      .demo, .start-section { grid-template-columns: 1fr; gap: 2.7rem; }
+      .demo, .benchmarks, .start-section { grid-template-columns: 1fr; gap: 2.7rem; }
       .demo { grid-template-columns: minmax(0, 1fr); }
       .demo .memo { grid-row: auto; grid-column: auto; }
       .reproduce { margin-block: -.9rem -.7rem; justify-self: center; }
@@ -302,6 +315,10 @@
       .quick-title .version { max-width: 38em; }
       footer { padding-block: 2rem; }
     }
+    @media (44rem < width <= 60rem) {
+      .repo { width: 2.8rem; padding-inline: 0; justify-content: center; }
+      .repo span, .repo .icon { display: none; }
+    }
     @media (max-width: 44rem) {
       :root { --gutter: max(1.12rem,5.65vw); --air: 4.25rem; }
       nav { margin: 0 1.1rem 0 auto; }
@@ -322,7 +339,10 @@
       .specs li:nth-child(3)::before { display: none; }
       .specs li:nth-child(even) { padding-left: 1.6rem; }
       .specs :is(.icon, .solid), .specs li:nth-child(3) .solid { width: 1.5rem; height: 1.5rem; }
-      .demo, .start-section { gap: 2.25rem; }
+      .demo, .benchmarks, .start-section { gap: 2.25rem; }
+      .benchmarks h2 { font-size: clamp(1.85rem,9vw,3.15rem); }
+      .benchmarks table { font-size: clamp(.87rem,3.9vw,1.12rem); }
+      .benchmarks caption { font-size: 1.04rem; }
       .section-copy h2, h2 { font-size: clamp(2.14rem,9.6vw,3.15rem); }
       .section-copy p, .questions p, .quick-title > p { font-size: 1.08rem; margin-top: 1.12rem; }
       .questions-list button { font-size: 1.04rem; min-height: 3.7rem; }
@@ -394,9 +414,10 @@
     @media (min-width: 54.01rem) and (max-height: 35rem) { .quick-title { position: static; } }
     @media (min-width: 92.5rem) { .portrait { mask-image: linear-gradient(to left, transparent, black 16%); } }
     @media print {
-      :root { background: white; color: black; --quiet: #333; --signal: #bc3805; --muted: #333; --line: #bbb; }
+      :root { background: white; color: black; --text: black; --quiet: #333; --signal: #bc3805; --muted: #333; --line: #bbb; }
       .reproduce, .portrait, nav, .repo, .actions, .copy, .questions-list, .views, .methods, .specs, .strata, .endlinks, #flip { display: none !important; }
-      .hero, .demo, .anatomy, .start-section { display: block; padding-block: 1.5rem; min-height: 0; }
+      .hero, .demo, .anatomy, .benchmarks, .start-section { display: block; padding-block: 1.5rem; min-height: 0; }
+      .benchmarks { break-inside: avoid; }
       .pitch { padding: 0; }
       .pitch p { max-width: 100%; }
       .quick-title { position: static; }
@@ -438,6 +459,7 @@
     <nav aria-label="Main">
       <a href="#demo">Demo</a>
       <a href="#how-it-works">How it works</a>
+      <a href="#benchmarks">Benchmarks</a>
       <a href="#quickstart">Quickstart</a>
       <a href="https://github.com/doesntdev/hexmem/blob/main/rust/README.md">Docs <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
     </nav>
@@ -594,6 +616,30 @@
             <p>A citation points to the exact passage in a saved revision. Even when a decision changes, your agent can still inspect the words behind the earlier version.</p>
           </details>
         </div>
+      </div>
+    </section>
+    <section id="benchmarks" class="shell benchmarks" aria-labelledby="bench-title">
+      <div>
+        <h2 id="bench-title">10,000 records. <span>2.49 ms median.</span></h2>
+        <p>We ran the same 32 questions against 10,000 synthetic decisions. The previous version took <strong>35.50 seconds</strong> at the median. The update ranked the right decision first for all 32 questions, up from 22.</p>
+        <p>Without matching keywords, the right decision appeared in the top eight for <strong>25 of 32</strong> paraphrases, up from 5. All 12 unrelated queries also returned suggestions. Check the source before relying on a match.</p>
+        <div class="guides">
+          <a href="https://github.com/doesntdev/hexmem/blob/main/rust/PERFORMANCE.md#local-retrieval-benchmark">See the method and data <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+      </div>
+      <div>
+        <table aria-describedby="bench-conditions">
+          <caption>Full questions · warm MCP calls</caption>
+          <thead><tr><th scope="col">Records</th><th scope="col">Median</th><th scope="col">95th percentile</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">100</th><td>1.36 ms</td><td>1.62 ms</td></tr>
+            <tr><th scope="row">512</th><td>1.47 ms</td><td>1.65 ms</td></tr>
+            <tr><th scope="row">513</th><td>1.48 ms</td><td>1.85 ms</td></tr>
+            <tr><th scope="row">1,000</th><td>1.53 ms</td><td>1.92 ms</td></tr>
+            <tr><th scope="row">10,000</th><td>2.49 ms</td><td>3.71 ms</td></tr>
+          </tbody>
+        </table>
+        <p class="conditions" id="bench-conditions">Blink-8M INT8 on a Ryzen 9 7900X. Each row covers 192 calls except the last, which covers 32. Times include the evidence returned to the client, not startup or AI text generation.</p>
       </div>
     </section>
     <section id="quickstart" class="shell start-section" aria-labelledby="start-title">

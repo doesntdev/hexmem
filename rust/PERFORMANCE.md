@@ -1,8 +1,62 @@
-# Retrieval evidence, not a speed claim
+# Retrieval performance and quality
 
-`measure` is an **offline evidence verifier**. It reads observations from a separately authorized workload driver. It does not time a local demo, launch a load generator, infer the hardware, or fill gaps. There is no latency result or corpus-size claim in this repository. Never present the unit-test accounting values as measurements.
+## Local retrieval benchmark
 
-The proposed fast-path target is warm **authorized** D1 p95 below 100 μs for a small current record. Measure entry through permission, freshness and return. Time an index-only lookup, the complete CLI/MCP tool boundary, and a cited context packet separately. Redact actual prompts, identities, source text and tokens from observations. Report first-correct-record and complete-packet time separately. A warm subset does not establish latency across a cold corpus.
+On December 28, 2026, a warm `contextualize` call over local MCP took **2.49 ms at the median** and **3.71 ms at p95** for a full question against 10,000 synthetic decisions. The same questions on the same records previously took **35.50 seconds at the median**. This measures the request through the decoded reply, including search, evidence assembly, serialization and local transport. It excludes startup, prompt processing and LLM generation.
+
+### Full questions with topic keywords
+
+Example: “What is the rule for payment retry timeout and why?” Times below are in milliseconds, including misses. Counts in the last column use each of the 32 distinct questions once, not repeated calls.
+
+| Records | Calls per build | Before p50 | Before p95 | After p50 | After p95 | After p99 | Intended decision first, before → after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 192 | 17.89 | 22.05 | 1.36 | 1.62 | 1.88 | 32 → 32 |
+| 512 | 192 | 251.39 | 261.96 | 1.47 | 1.65 | 2.07 | 31 → 32 |
+| 513 | 192 | 149.79 | 160.32 | 1.48 | 1.85 | 2.01 | 20 → 32 |
+| 1,000 | 192 | 473.24 | 504.63 | 1.53 | 1.92 | 2.14 | 20 → 32 |
+| 10,000 | 32 | 35,502.54 | 37,413.05 | 2.49 | 3.71 | 4.41 | 22 → 32 |
+
+The old search sometimes got faster at 513 because it stopped considering many eligible records. The new default scores every eligible vector in bounded pages. It also seeks current revisions by scope and ID, filters common filler words from the keyword part of a question, and batches lookups without letting one common word consume another word’s allowance. In a separate trace of the payment question at 1,000 records, SQL reads fell from 111 to 22. The two word indexes took two statements instead of 20, still with a separate bounded seek per retained term. Literal `search` is unchanged.
+
+### Paraphrases without shared keywords
+
+For each query, did the intended revision appear in the first eight decisions? These 32 phrases had **zero literal hits** in the statements or aliases. The reference column ranks all eligible statements by cosine similarity using the same Blink encoder, independently of the retrieval index.
+
+| Records | Before | After | Exhaustive cosine |
+| ---: | ---: | ---: | ---: |
+| 100 | 30/32 | 30/32 | 30/32 |
+| 512 | 30/32 | 30/32 | 30/32 |
+| 513 | 6/32 | 30/32 | 30/32 |
+| 1,000 | 6/32 | 26/32 | 26/32 |
+| 10,000 | 5/32 | 25/32 | 25/32 |
+
+At each size the engine’s semantic top eight matched the reference in all 256 positions, including order. **Agreement with the encoder is not agreement with the user.** At 10,000 records, “video captions” put the lecture-subtitle decision first, but “avoid double billing” put the payment decision 86th in the reference ranking. Using the full question with payment keywords brought it to first place. The [three-note demo](https://doesntdev.github.io/hexmem/#demo) has a different query and far fewer competing records.
+
+All 12 unrelated queries at 10,000 records returned eight suggestions each, despite having no keyword or source hits. Check the statement and its source before using it. An MCP connection does not automatically inject suggestions into prompts. `semantic: ready` describes vector coverage, not relevance or completeness of the returned packet. All 32 updated full-question replies at 10,000 had `partial: true`: the packet can include at most eight decisions and four source leads.
+
+### Timing boundaries at 10,000 records
+
+These are separate measurements, not parts to add together. All times are in milliseconds. The first two rows use the same direct MCP run as the comparison above.
+
+| Operation | Calls | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Random ID lookup | 32 | 0.172 | 0.288 |
+| Short topic, then `inspect` the first citation | 32 | 2.199 | 3.728 |
+| Full question on freshly indexed records with new IDs | 32 | 2.22 | 3.69 |
+| Full question across six direct MCP runs, including the paired run | 192 | 2.16 | 3.55 |
+| Full question through a second client using native Hermes dispatch | 128 | 2.77 | 4.25 |
+| New server process through first short-topic result | 5 | 144.34 | 253.08 |
+
+New-process time includes launch, model load and discovery on an already indexed store. Median process RSS after the first result rose from 56.8 to 64.6 MiB. The OS page cache was not flushed. The Hermes run used an isolated synthetic profile and MCP SDK 2.3.0, not a live agent conversation.
+
+### Method and data
+
+- **Builds:** [before](https://github.com/doesntdev/hexmem/commit/aa30db5ac65e488f76a6322ab3f9d778c4e2db50) (same executable sources as [the documentation baseline](https://github.com/doesntdev/hexmem/commit/699d43f5efe168e91a2eddfea3260cf601e171fc)) and [after](https://github.com/doesntdev/hexmem/commit/364d7b51bb314a1dac798b8962e0891e66aff9be), both `3.0.0-dev.2`. Release builds, Rust 1.98.1, Turso 0.8.4, [Blink-8M INT8](models/blink-8M-int8/NOTICE.txt), 256 dimensions, CPU only. AMD Ryzen 9 7900X, Linux x86-64.
+- **Workload:** one scope, short fictional decisions with one revision and one cited reason each, no graph edges. The 10,000-record fixture had 1,124,242 source bytes and 10,240,000 vector bytes. The vectors fit in one resident page. Work grows with the number of eligible vectors; these numbers do not predict cold-disk, highly linked, concurrent production or terabyte-scale latency.
+- **Pairing:** the earlier executable ran first, then the updated one, on the same stored IDs and query order. Desktop activity continued; some baseline work overlapped other build and fixture jobs. Do not treat the difference as a universal speedup. Exclude warm-up; take nearest-rank percentiles, with p99 equal to the maximum for 32 calls. Repetitions reuse the same labels.
+- **Check the numbers:** [fictional cases](benches/results/2026-12-28/cases.csv), [paired question timings](benches/results/2026-12-28/questions.csv), [paraphrase ranks](benches/results/2026-12-28/paraphrases.csv) and [unrelated queries](benches/results/2026-12-28/unrelated.csv). Join the two paired files to the fictional cases by `case`. The unrelated queries are a separate control. For each size, sort a timing column in nanoseconds and take the one-based row `ceil(percentile × count / 100)`. Divide by 1,000,000 for milliseconds. For quality, use block 1 only (already selected for paraphrases). Rank 0 means absent from the returned decisions. `cosine_rank` is the position in the full reference ranking; `ordered_top8` is 1 when all eight semantic neighbors matched in order.
+
+The following regression benchmark exercises different inputs. It does **not** reproduce the language measurements above.
 
 ## Retrieval regression benchmark
 
@@ -14,6 +68,10 @@ From `rust/`, run `cargo bench --locked --bench retrieval`. This opt-in benchmar
 - An edit to a complete resident page can refresh only affected windows and partial tails. Expiry, switching scopes, replacing a generation, losing a page boundary, a large change set or trimming the cache can require a fresh read. Authorization, the active generation, the write epoch, expiration and current revision eligibility are checked before serving vector hits. Measure a new owner and the first read after writes, not only repeated warm queries.
 
 ## Inputs and interpretation
+
+`measure` is a separate **offline evidence verifier**. It reads observations from a separately authorized workload driver. It does not time a demo, launch a load generator, infer the hardware or fill gaps. The CSV extracts above are not a `measure` input suite. Never present unit-test accounting values as measurements.
+
+The proposed fast-path target is warm **authorized** D1 p95 below 100 μs for a small current record. Measure entry through permission, freshness and return. Time an index-only lookup, the complete CLI/MCP tool boundary, and a cited context packet separately. Redact actual prompts, identities, source text and tokens from observations. Report first-correct-record and complete-packet time separately. A warm subset does not establish latency across a cold corpus.
 
 Use a private evidence directory. After authorizing data and hardware, the report command is `cargo run --release --locked --bin measure -- --suite mixed --corpus "$HEXMEM_CORPUS"`. Supply the following files:
 

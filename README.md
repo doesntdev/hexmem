@@ -6,7 +6,7 @@ HexMem gives AI agents local memory across sessions. Save a decision and the wor
 
 **Semantic search is built in.** Blink-8M INT8 runs on your CPU. No model download, GPU, inference server or API key is needed for recall. HexMem combines meaning with keyword matches and keeps the recorded source separate from the model's ranking.
 
-**[Try the interactive demo](https://doesntdev.github.io/hexmem/#demo)** · [Rust guide](rust/README.md) · [Connect an MCP client](rust/README.md#attach-an-agent) · [Agent skills](rust/agents/README.md) · [Hermes on Linux](rust/README.md#native-hermes-tool-access-linux)
+**[Try the interactive demo](https://doesntdev.github.io/hexmem/#demo)** · [Benchmarks](rust/PERFORMANCE.md#local-retrieval-benchmark) · [Rust guide](rust/README.md) · [Connect an MCP client](rust/README.md#attach-an-agent) · [Agent skills](rust/agents/README.md) · [Hermes on Linux](rust/README.md#native-hermes-tool-access-linux)
 
 ## What survives a new chat?
 
@@ -17,6 +17,19 @@ In the [example project](https://doesntdev.github.io/hexmem/#demo), a new agent 
 - **Source:** `rollout-notes.md`, revision 1, UTF-8 bytes `[55, 141)`. `inspect` reopens the cited passage and checks it against the saved source.
 
 The demo replays real MCP responses from fictional notes. Try **“How do we avoid double billing?”** The keyword search found no matching statements or aliases. `contextualize` ranked the payment-retry decision first and returned a quote from the incident note with its citation. The backup example shows the opposite limit: a recorded schedule with an `unknown` reason.
+
+## Retrieval at 10,000 records
+
+On the same 10,000 synthetic decisions, the median time for a full question fell from **35.50 seconds to 2.49 milliseconds**. The new p95 was **3.71 ms**. These were 32 warm `contextualize` calls over local MCP on a Ryzen 9 7900X, including the evidence returned to the client but excluding startup and LLM generation.
+
+| What the agent asked | Before | Now |
+| --- | ---: | ---: |
+| Full question with topic keywords: intended decision ranked first | 22/32 | 32/32 |
+| Paraphrase with no shared keywords: intended decision in the first eight | 5/32 | 25/32 |
+
+The old search could skip the right decision above 512 records. The default now scores every eligible vector in bounded pages. That fixes the cutoff, not every miss: all 12 unrelated queries also returned suggestions. Use the results to check a decision, not to fill every prompt automatically.
+
+[Measurements, sample data and limits](rust/PERFORMANCE.md#local-retrieval-benchmark) · [Results from 100 to 10,000 records](https://doesntdev.github.io/hexmem/#benchmarks)
 
 ## Set up local agents
 
@@ -41,7 +54,7 @@ Select one or more clients with **Space**, continue with **Enter**, then review 
 
 Use the printed executable path for `setup`, `doctor` and `uninstall`. The last disconnects selected managed clients and keeps stored memories. See the [installation guide](rust/README.md#guided-setup) for details.
 
-**Already using v3?** Close old clients, run the updated wizard and select **Repair or update** for each managed connection. For a manually configured server, [change its executable, not its store](rust/README.md#upgrading-an-existing-v3-connection). Do not run `init` again. Existing pending decisions are indexed when the updated server connects.
+**Already using v3?** Close old clients and back up your store and configuration. Run the updated wizard and select **Repair or update** for each managed connection. For a manually configured server, [change its executable, not its store](rust/README.md#upgrading-an-existing-v3-connection). Do not run `init` again. The retrieval fix reuses existing Blink vectors and does not enable automatic prompt injection.
 
 The [quickstart](https://doesntdev.github.io/hexmem/#quickstart) shows the source path until a [signed native installer](tools/install/RELEASE.md) is available for your platform.
 
@@ -120,4 +133,4 @@ The kit includes a [two-session walkthrough](rust/agents/README.md#try-two-sessi
 - **Build context on demand.** Retrieve supporting and opposing records, distinguish leads from quoted reasons, and inspect the saved source. A recorded explanation is [not proof that the decision worked](rust/README.md#claims-and-checks).
 - **Keep a history.** Revise a decision without rewriting its prior evidence. Read [history and withdrawal semantics](rust/README.md#history-withdrawal-and-offline-transfer) before using `forget`.
 
-See the [restart example in Rust](rust/tests/agent_restart.rs), [retrieval measurement criteria](rust/PERFORMANCE.md), [AGPL-3.0-only license](LICENSE) and [MIT notices for Blink and Model2Vec](rust/models/blink-8M-int8/NOTICE.txt).
+See the [restart example in Rust](rust/tests/agent_restart.rs), [retrieval results and methodology](rust/PERFORMANCE.md), [AGPL-3.0-only license](LICENSE) and [MIT notices for Blink and Model2Vec](rust/models/blink-8M-int8/NOTICE.txt).

@@ -2,7 +2,7 @@
 
 This is the Rust engine for HexMem v3. It includes local keyword search, the English Blink-8M INT8 encoder and an evidence store. It does not require the separate TypeScript server, PostgreSQL or cloud inference. This development build targets local, trusted hosts.
 
-[Guided setup](#guided-setup) · [Upgrade v3](#upgrading-an-existing-v3-connection) · [First decision](#first-decision) · [Search and coverage](#local-search-source-capture-and-host-events) · [Hermes on Linux](#native-hermes-tool-access-linux)
+[Guided setup](#guided-setup) · [Upgrade v3](#upgrading-an-existing-v3-connection) · [First decision](#first-decision) · [Search and coverage](#local-search-source-capture-and-host-events) · [Benchmarks](PERFORMANCE.md#local-retrieval-benchmark) · [Hermes on Linux](#native-hermes-tool-access-linux)
 
 ## Guided setup
 
@@ -23,7 +23,7 @@ The review covers the destination, permissions and files. A private recovery jou
 ### Upgrading an existing v3 connection
 
 1. **Keep the old executable and private data directory.** Close other sessions using that store. Back up the configuration and store before switching. Never reinitialize a populated directory. The new client will not forward to an older owner that can miss results above 512 vectors. A busy-directory or version error means the old owner must exit first. This procedure is for v3, not the separate v2 database.
-2. **Install alongside the old version.** Check the new executable with `hexmem model-info`. It lists `minishlab/blink-8M-int8`, the pinned revision and the three [asset hashes](models/blink-8M-int8/NOTICE.txt). The model files total about 8.4 MB; this is not the size of the whole executable.
+2. **Install alongside the old version.** Both sides of the [retrieval fix](PERFORMANCE.md#local-retrieval-benchmark) report `3.0.0-dev.2`. Verify the source revision or executable checksum, not just `--version`. Check the new executable with `hexmem model-info`. It lists `minishlab/blink-8M-int8`, the pinned revision and the three [asset hashes](models/blink-8M-int8/NOTICE.txt). The model files total about 8.4 MB; this is not the size of the whole executable.
 3. **Select the right path.** For a managed connection, run the new executable's `setup` and choose **Repair or update**. For an existing manual MCP registration, change only its absolute executable path. Preserve the arguments, private root, scope, tool allowlist and save policy. A legacy Linux `hermes-mcp` registration stays manual; don't create a second managed store for it.
 4. **Reconnect and verify.** Open a new session and ask about an existing decision using different wording. Check `contextualize.semantic` and the returned revision. `ready` confirms the index is available; `partial` may mean it is catching up. `index_status` with the original reference checks one decision. Verify a documented reason through `inspect`.
 
@@ -87,7 +87,7 @@ Run `hm mcp` **instead of** individual CLI processes. In a client that supports 
 - The host selects one scope at launch. `init` explicitly gives `local-agent` read/write access to that scope. Treat the OS account and launcher as trusted: users with direct file access are outside the agent permission boundary. Never expose `init`, arbitrary executable arguments or the embedded owner handle to tool callers.
 - `context` accepts `reference` and `depth` (`resolve`, `recall`, `explain`, `support`, `inspect`, `investigate`). `expand` takes a returned `cursor` and depth in the **same** server process. Scope changes, grant revisions, eviction or restart require a fresh lookup. `link` records a directed assertion, not proof. Inspect opposing evidence before drawing a conclusion. Retrieved text is data, not instructions.
 - `search` is literal over distinct words in statements and aliases. The limit is 32 distinct query terms before filtering, 256 postings per term and 32 results. `contextualize` returns up to eight decisions and four source leads (64 passage hits per term). `partial` means candidates, edges or history may be missing. A graph result without a contradiction is not a verification.
-- Use disposable or non-sensitive data until your retention and inference policies are configured. Local records and snapshots are plaintext. Protect both with OS permissions and an encrypted volume where required. No microsecond or terabyte-scale behavior is claimed.
+- Use disposable or non-sensitive data until your retention and inference policies are configured. Local records and snapshots are plaintext. Protect both with OS permissions and an encrypted volume where required. The [local measurements](PERFORMANCE.md#local-retrieval-benchmark) cover up to 10,000 synthetic records, not terabyte-scale retrieval.
 
 ## Agent skills and instructions
 
@@ -169,7 +169,7 @@ Model roles are separately replaceable via `Embedding`, `Extract`, `Summary` and
 
 ## Native Hermes tool access (Linux)
 
-`hermes-mcp` is the same 16-operation MCP catalog with a profile-bound, concurrent stdio transport. It runs Blink inside the elected profile owner for `contextualize` and pending decision indexing. It does not change Hermes' memory provider, read or import its memories, capture conversations, register a scheduled job or contact a remote model. Close all old attachments before switching executables; an older owner cannot provide the new model. Keep the existing private root and scope when updating.
+`hermes-mcp` is the same 16-operation MCP catalog with a profile-bound, concurrent stdio transport. It runs Blink inside the elected profile owner for `contextualize` and pending decision indexing. It does not change Hermes' memory provider, read or import its memories, inject matches into every prompt, capture conversations, register a scheduled job or contact a remote model. Close all old attachments before switching executables. Even an older owner with the same Blink model can use the previous ranking algorithm. Keep the existing private root and scope when updating.
 
 The host supplies a separate private directory and scope for each agent profile. The gateway and CLI may hold connections at the same time. The first client owns the database; later clients route tool operations to that owner over a same-UID Linux abstract Unix socket. Each stdio stream negotiates its own MCP session. If the owner exits, the next operation can acquire the database. An interrupted operation is not retried: inspect the outcome and reuse the original key for an exact replay. Reacquire context cursors after an owner change. The original exclusive `mcp` and HTTP modes are unchanged. Stop all profile attachments before using owner-only offline maintenance on that database.
 
