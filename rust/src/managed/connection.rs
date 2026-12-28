@@ -81,6 +81,43 @@ fn open_lock(path: &Path) -> Result<File> {
         .open(path)?)
 }
 
+async fn peer(binding: &Binding, before: Option<String>) -> Result<transport::Stream> {
+    let info: Address = serde_json::from_str(&before.context("owner not ready")?)?;
+    ensure!(
+        &info.binding == binding && info.version == env!("CARGO_PKG_VERSION"),
+        "close other sessions to finish switching versions"
+    );
+    let mut peer = timeout(WAIT, transport::connect(&info.name)).await??;
+    let mut proof = [0u8; 16];
+    timeout(WAIT, peer.read_exact(&mut proof)).await??;
+    ensure!(&proof == info.proof.as_bytes(), "unexpected local service");
+    Ok(peer)
+}
+
+/// Never create locks, open a database or start an MCP executable from doctor.
+pub(crate) async fn online(host: &Host, binding: &Binding) -> Result<bool> {
+    let dir = root(host, &binding.id);
+    let path = dir.join("client-owner.lock");
+    if !regular(&path)? {
+        return Ok(false);
+    }
+    let lease = File::options().read(true).write(true).open(path)?;
+    match lease.try_lock() {
+        Ok(()) => Ok(false),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            let content = read_text(&dir.join("client-owner.json"))?;
+            timeout(Duration::from_secs(4), async {
+                let mut remote = peer(binding, content).await?;
+                send(&mut remote, br#"["health",{}]"#).await?;
+                ensure!(receive(&mut remote, 16).await? == b"true", "access denied");
+                Ok(true)
+            })
+            .await?
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
 impl Connection {
     pub async fn attach(host: Host, binding: Binding) -> Result<Self> {
         let identity = Arc::new(Identity::read(&host, &binding.id)?);
@@ -152,15 +189,7 @@ impl Connection {
                 Ok(None)
             }
             Err(std::fs::TryLockError::WouldBlock) => {
-                let info: Address = serde_json::from_str(&before.context("owner not ready")?)?;
-                ensure!(
-                    info.binding == self.binding && info.version == env!("CARGO_PKG_VERSION"),
-                    "close other sessions to finish switching versions"
-                );
-                let mut peer = timeout(WAIT, transport::connect(&info.name)).await??;
-                let mut proof = [0u8; 16];
-                timeout(WAIT, peer.read_exact(&mut proof)).await??;
-                ensure!(&proof == info.proof.as_bytes(), "unexpected local service");
+                let peer = peer(&self.binding, before).await?;
                 Ok(Some(peer))
             }
             Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
@@ -188,6 +217,13 @@ impl Connection {
 }
 impl Endpoint for Connection {
     fn tools(&self) -> Value {
+        if self.verify().is_err() {
+            return serde_json::json!({"tools":[]});
+        }
+        // Evidence of actual MCP tool enumeration, not evidence of any model call.
+        if self.binding.observe(&self.host).is_err() {
+            eprintln!("hexmem: client status could not be recorded");
+        }
         self.binding.catalog()
     }
     fn instructions(&self) -> Option<&'static str> {
@@ -251,6 +287,24 @@ async fn serve_one(
         Identity::read(&local.host, &local.binding.id)? == *identity,
         "store changed"
     );
+    if name == "health" {
+        let session = &local.session;
+        let need = if local.binding.enabled {
+            hexmem::Rights::WRITE
+        } else {
+            hexmem::Rights::READ
+        };
+        ensure!(
+            Binding::load(&local.host, &local.binding.id)? == local.binding,
+            "binding changed"
+        );
+        session
+            .engine
+            .check_access(&session.actor, &session.scope, need)
+            .await?;
+        send(&mut peer, b"true").await?;
+        return Ok(());
+    }
     let reply = serde_json::to_vec(&local.call(&name, args).await)?;
     ensure!(reply.len() as u64 <= MAX_REPLY, "response too large");
     send(&mut peer, &reply).await?;

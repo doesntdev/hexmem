@@ -260,7 +260,7 @@ pub(super) fn recover(lock: &Lock) -> Result<()> {
     replace(&path, Some(&data), None)
 }
 
-pub(super) fn apply(lock: &Lock, items: &[Change]) -> Result<()> {
+pub(super) fn validate(items: &[Change]) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
     for c in items {
         ensure!(
@@ -274,6 +274,10 @@ pub(super) fn apply(lock: &Lock, items: &[Change]) -> Result<()> {
             c.path.display()
         );
     }
+    Ok(())
+}
+pub(super) fn apply(lock: &Lock, items: &[Change]) -> Result<()> {
+    validate(items)?;
     if !items.iter().any(Change::changed) {
         return Ok(());
     }

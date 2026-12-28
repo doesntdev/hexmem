@@ -92,6 +92,40 @@ impl Engine {
         target: &Actor,
         new: Rights,
     ) -> Result<()> {
+        self.change_grant(actor, scope, target, None, new)
+            .await
+            .map(|_| ())
+    }
+
+    /// Update this owner's grant only if no intervening change was made.
+    /// A missing grant has generation zero. Returns the committed generation.
+    ///
+    /// # Errors
+    /// A stale review returns `Conflict`; only a host-owned actor may use this operation.
+    pub async fn set_grant_if_current(
+        &self,
+        owner: &Actor,
+        scope: &str,
+        target: &Actor,
+        expected: i64,
+        new: Rights,
+    ) -> Result<i64> {
+        if owner.session != self.session || owner.name != "owner" || target.session != self.session
+        {
+            return Err(Error::NotFound);
+        }
+        self.change_grant(owner, scope, target, Some(expected), new)
+            .await
+    }
+
+    async fn change_grant(
+        &self,
+        actor: &Actor,
+        scope: &str,
+        target: &Actor,
+        expected: Option<i64>,
+        new: Rights,
+    ) -> Result<i64> {
         if scope.trim().is_empty()
             || scope.len() > 256
             || scope.contains('\0')
@@ -110,7 +144,12 @@ impl Engine {
         if !(by.includes(Rights::ADMIN) || can_share) {
             return Err(Error::NotFound);
         }
+        if expected.is_some_and(|v| v != generation) {
+            return Err(Error::Conflict);
+        }
+        let mut committed = generation;
         if old != new {
+            committed = generation.checked_add(1).ok_or(Error::Integrity)?;
             self.invalidate(scope);
             if !new.includes(Rights::WRITE) {
                 tx.execute(
@@ -124,15 +163,11 @@ impl Engine {
             VALUES(?,?,?,?)
             ON CONFLICT(scope, principal)
             DO UPDATE SET rights=excluded.rights, generation=excluded.generation",
-                (
-                    scope,
-                    target.name.as_str(),
-                    new.0,
-                    generation.checked_add(1).ok_or(Error::Integrity)?,
-                ),
+                (scope, target.name.as_str(), new.0, committed),
             )
             .await?;
         }
-        tx.commit().await.map_err(|_| Error::OutcomeUnknown)
+        tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
+        Ok(committed)
     }
 }

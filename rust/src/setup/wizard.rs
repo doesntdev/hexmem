@@ -278,6 +278,9 @@ pub(super) fn choose(
                     ("Check connection", Operation::Check),
                 ];
                 if target.state == State::Managed {
+                    if target.modes().len() > 1 {
+                        ops.push(("Change what gets saved", Operation::Install(Mode::ReadOnly)));
+                    }
                     ops.extend([
                         ("Finish setup", Operation::Finish),
                         ("Repair or update", Operation::Repair),
@@ -297,6 +300,11 @@ pub(super) fn choose(
                     Nav::Next => ops[idx[0]].1,
                 }
             } else {
+                Operation::Install(state.modes[i])
+            };
+            let operation = if matches!(operation, Operation::Install(_))
+                && target.client != Client::Cli
+            {
                 let modes = target.modes();
                 let mut idx = vec![modes.iter().position(|m| *m == state.modes[i]).unwrap_or(0)];
                 let title = format!(
@@ -312,6 +320,8 @@ pub(super) fn choose(
                         Operation::Install(modes[idx[0]])
                     }
                 }
+            } else {
+                operation
             };
             result.push(Choice {
                 target: target.clone(),

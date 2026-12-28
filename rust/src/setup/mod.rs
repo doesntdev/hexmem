@@ -1,14 +1,16 @@
 //! Unscoped management commands. Never open an engine during discovery.
+mod adapters;
 pub(crate) mod host;
 mod kit;
 mod manage;
+mod receipt;
 pub(crate) mod runtime;
 pub(crate) mod transaction;
 use runtime::Runtime;
 mod wizard;
 use anyhow::Result;
 use clap::Parser;
-use host::{Client, Host, Target};
+use host::{Host, State, Target};
 use std::{
     ffi::OsString,
     io::{self, IsTerminal},
@@ -29,7 +31,7 @@ struct Setup {
     #[arg(long)]
     dry_run: bool,
     /// Machine-readable inventory and checksums of the embedded agent kit.
-    #[arg(long, requires = "dry_run")]
+    #[arg(long)]
     json: bool,
 }
 
@@ -49,9 +51,12 @@ pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
             },
         );
     }
-    if args.get(1)?.to_str()? != "setup" {
+    let action = args.get(1)?.to_str()?;
+    if !matches!(action, "setup" | "doctor" | "uninstall") {
         return None;
     }
+    let doctor = action == "doctor";
+    let uninstall = action == "uninstall";
     let opts = match Setup::try_parse_from(args.iter().skip(1)) {
         Ok(opts) => opts,
         Err(e) => {
@@ -60,7 +65,11 @@ pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
             return Some(ExitCode::from(code as u8));
         }
     };
-    Some(match run(opts).await {
+    if opts.json && !opts.dry_run && !doctor {
+        eprintln!("--json requires --dry-run or doctor");
+        return Some(ExitCode::from(2));
+    }
+    Some(match run(opts, doctor, uninstall).await {
         Ok(code) => code,
         Err(err)
             if err.downcast_ref::<io::Error>().is_some_and(|e| {
@@ -79,16 +88,52 @@ pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     })
 }
 
-fn inventory(host: &Host) -> Result<Vec<Target>> {
-    Ok(vec![
-        Target::new(Client::Manual, host.data.clone()),
-        Target::new(Client::Cli, host.data.clone()),
-    ])
+fn inventory(host: &Host, uninstall: bool) -> Result<Vec<Target>> {
+    let mut rows = receipt::list(host)?;
+    if uninstall {
+        rows.retain(|t| t.state == State::Managed);
+    }
+    Ok(rows)
 }
 
-async fn run(opts: Setup) -> Result<ExitCode> {
+async fn run(opts: Setup, doctor: bool, uninstall: bool) -> Result<ExitCode> {
     let host = Host::discover()?;
-    let mut rows = inventory(&host)?;
+    let mut rows = inventory(&host, uninstall)?;
+    if doctor {
+        let mut reports = Vec::new();
+        for row in rows
+            .iter()
+            .filter(|t| matches!(t.state, State::Managed | State::Existing | State::Conflict))
+        {
+            reports.push(receipt::diagnose(&host, row).await);
+        }
+        let clean = reports.iter().all(|r| r.ok) && !host.data.join("pending.json").try_exists()?;
+        if opts.json {
+            println!(
+                "{}",
+                serde_json::json!({"ok":clean,"targets":reports,"recovery":host.data.join("pending.json").try_exists()?})
+            )
+        } else {
+            println!(
+                "HexMem {} · local connection check",
+                env!("CARGO_PKG_VERSION")
+            );
+            if reports.is_empty() {
+                println!("No configured agents. Run hexmem setup.")
+            }
+            if host.data.join("pending.json").try_exists()? {
+                println!("Recover an unfinished change with hexmem setup.")
+            }
+            for r in &reports {
+                println!("\n  {} · {}\n  {}", r.name, r.state, r.next);
+            }
+        }
+        return Ok(if clean {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
+    }
     if opts.dry_run {
         if opts.json {
             let targets:Vec<_>=rows.iter().map(|t|serde_json::json!({"name":t.label(),"id":t.id(),"status":t.state,"modes":t.modes()})).collect();
@@ -119,21 +164,43 @@ async fn run(opts: Setup) -> Result<ExitCode> {
         }
         let lock = transaction::acquire(&host)?;
         transaction::recover(&lock)?;
-        rows = inventory(&host)?;
+        rows = inventory(&host, uninstall)?;
+    }
+    if rows.is_empty() {
+        println!("No managed connections. Nothing changed.");
+        return Ok(ExitCode::SUCCESS);
     }
     let runtime = Runtime::preview(&std::env::current_exe()?, &host)?;
-    while let Some(choices) = wizard::choose(&mut rows, &mut state, &mut term, false)? {
-        let mut view = format!(
-            "\n HexMem  /  3 / 3   Review changes\n\n  Runtime: {}\n  Version: {}\n",
-            runtime.path.display(),
-            env!("CARGO_PKG_VERSION")
-        );
-        let plans = choices
-            .iter()
-            .map(|c| manage::plan(c, &runtime, &host))
-            .collect::<Result<Vec<_>>>()?;
-        for plan in &plans {
-            plan.describe(&mut view);
+    while let Some(choices) = wizard::choose(&mut rows, &mut state, &mut term, uninstall)? {
+        let mut view = String::from("\n HexMem  /  3 / 3   Review changes\n");
+        let mut plans = Vec::new();
+        let mut ok = true;
+        for choice in &choices {
+            match manage::plan(choice, &runtime, &host).await {
+                Ok(plan) => plans.push(plan),
+                Err(e) => {
+                    ok = false;
+                    view.push_str(&format!("\n  {} · skipped: {e}\n", choice.target.label()));
+                }
+            }
+        }
+        if plans.iter().any(|p| p.stage) {
+            view.push_str(&format!("\n  Runtime: {}\n", runtime.path.display()));
+        }
+        for p in &plans {
+            p.describe(&mut view);
+            ok &= p.ok;
+        }
+        if !plans.iter().any(|p| p.needs_lock()) {
+            term.draw(&view)?;
+            for plan in plans {
+                println!("  {}: {}", plan.title, plan.next);
+            }
+            return Ok(if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            });
         }
         view.push_str("\n  a Apply    b Back    Any other key Cancel");
         term.draw(&view)?;
@@ -148,8 +215,10 @@ async fn run(opts: Setup) -> Result<ExitCode> {
             !host.data.join("pending.json").try_exists()?,
             "unfinished change; rerun setup for recovery"
         );
-        runtime.stage(&host)?;
-        let mut ok = true;
+        let stage = plans.iter().any(|p| p.stage);
+        if stage {
+            runtime.stage(&host)?;
+        }
         for plan in plans {
             match plan.apply(&lock, &host).await {
                 Ok(()) => println!("  {}: {}", plan.title, plan.next),
@@ -162,7 +231,9 @@ async fn run(opts: Setup) -> Result<ExitCode> {
                 }
             }
         }
-        println!("\n  Reopen: {} setup", host.shown_command(&runtime.path));
+        if stage {
+            println!("\n  Reopen: {} setup", host.shown_command(&runtime.path));
+        }
         return Ok(if ok {
             ExitCode::SUCCESS
         } else {

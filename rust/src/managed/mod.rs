@@ -35,7 +35,24 @@ pub(crate) fn root(host: &Host, id: &str) -> PathBuf {
     host.data.join("stores").join(id)
 }
 
+pub(crate) fn seen(host: &Host, id: &str) -> PathBuf {
+    root(host, id).join("tools-seen")
+}
 impl Binding {
+    pub fn fingerprint(&self) -> Result<String> {
+        Ok(crate::setup::transaction::digest(&serde_json::to_string(
+            self,
+        )?))
+    }
+    fn observe(&self, host: &Host) -> Result<()> {
+        let path = seen(host, &self.id);
+        let value = self.fingerprint()?;
+        let old = read_text(&path)?;
+        if old.as_ref() != Some(&value) {
+            crate::setup::transaction::replace(&path, old.as_deref(), Some(&value))?;
+        }
+        Ok(())
+    }
     pub fn new(id: String, mode: Mode) -> Self {
         Self {
             id,
@@ -186,6 +203,7 @@ use windows as transport;
 
 mod connection;
 use connection::Connection;
+pub(crate) use connection::online;
 pub(crate) async fn serve(id: &str) -> Result<()> {
     let host = Host::discover()?;
     let binding = Binding::load(&host, id)?;
