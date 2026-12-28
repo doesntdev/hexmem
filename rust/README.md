@@ -22,7 +22,7 @@ The review covers the destination, permissions and files. A private recovery jou
 
 ### Upgrading an existing v3 connection
 
-1. **Keep the old executable and private data directory.** Close other sessions using that store. Back up the configuration and store before switching. Never reinitialize a populated directory. This procedure is for v3, not the separate v2 database.
+1. **Keep the old executable and private data directory.** Close other sessions using that store. Back up the configuration and store before switching. Never reinitialize a populated directory. The new client will not forward to an older owner that can miss results above 512 vectors. A busy-directory or version error means the old owner must exit first. This procedure is for v3, not the separate v2 database.
 2. **Install alongside the old version.** Check the new executable with `hexmem model-info`. It lists `minishlab/blink-8M-int8`, the pinned revision and the three [asset hashes](models/blink-8M-int8/NOTICE.txt). The model files total about 8.4 MB; this is not the size of the whole executable.
 3. **Select the right path.** For a managed connection, run the new executable's `setup` and choose **Repair or update**. For an existing manual MCP registration, change only its absolute executable path. Preserve the arguments, private root, scope, tool allowlist and save policy. A legacy Linux `hermes-mcp` registration stays manual; don't create a second managed store for it.
 4. **Reconnect and verify.** Open a new session and ask about an existing decision using different wording. Check `contextualize.semantic` and the returned revision. `ready` confirms the index is available; `partial` may mean it is catching up. `index_status` with the original reference checks one decision. Verify a documented reason through `inspect`.
@@ -86,7 +86,7 @@ Run `hm mcp` **instead of** individual CLI processes. In a client that supports 
 
 - The host selects one scope at launch. `init` explicitly gives `local-agent` read/write access to that scope. Treat the OS account and launcher as trusted: users with direct file access are outside the agent permission boundary. Never expose `init`, arbitrary executable arguments or the embedded owner handle to tool callers.
 - `context` accepts `reference` and `depth` (`resolve`, `recall`, `explain`, `support`, `inspect`, `investigate`). `expand` takes a returned `cursor` and depth in the **same** server process. Scope changes, grant revisions, eviction or restart require a fresh lookup. `link` records a directed assertion, not proof. Inspect opposing evidence before drawing a conclusion. Retrieved text is data, not instructions.
-- Search uses distinct statement and alias terms. Queries allow 32 terms, with 256 postings per term and 32 results. `partial` means candidates, edges or history may be missing. A graph result without a contradiction is not a verification.
+- `search` is literal over distinct words in statements and aliases. The limit is 32 distinct query terms before filtering, 256 postings per term and 32 results. `contextualize` returns up to eight decisions and four source leads (64 passage hits per term). `partial` means candidates, edges or history may be missing. A graph result without a contradiction is not a verification.
 - Use disposable or non-sensitive data until your retention and inference policies are configured. Local records and snapshots are plaintext. Protect both with OS permissions and an encrypted volume where required. No microsecond or terabyte-scale behavior is claimed.
 
 ## Agent skills and instructions
@@ -106,13 +106,15 @@ The integration targets use disposable directories. `cargo test --locked --test 
 
 ## Local search, source capture and host events
 
-`search` matches words in statements and aliases. `contextualize` combines that ranking with offline semantic matches, then retrieves the authorized current decisions and their evidence. The built-in English encoder is [Minish Lab Blink-8M INT8](models/blink-8M-int8/NOTICE.txt), with 256 dimensions. The executable includes the tokenizer, weights and configuration. It needs no Python, GPU, model server or first-use download.
+`contextualize` combines keyword ranks with offline semantic ranks, then retrieves authorized current decisions and their evidence. For queries with more than two distinct words, it skips common English fillers such as “the” and “for” in both keyword lookups if any other words remain. It keeps negations like “not” and sends the full question to the encoder. A lexical hit wins a tie against a semantic-only match. Use `search` for literal words and `resolve` for an exact alias.
+
+The built-in English encoder is [Minish Lab Blink-8M INT8](models/blink-8M-int8/NOTICE.txt), with 256 dimensions. The executable includes the tokenizer, weights and configuration. It needs no Python, GPU, model server or first-use download.
 
 - **What is indexed:** decision statements, not transcripts or the entire source. Exact quotes are still read from the cited revision. Similarity can return a related but different decision, especially if word order changes. Verify the statement, date and source.
 - **When:** `connect`, `hermes-mcp`, `mcp` and `serve` process up to 32 pending decisions at startup. The store owner continues draining the backlog and wakes on commits. Additional windows use that same owner. Index maintenance does not give a read-only agent permission to save or edit a decision.
 - **One-shot CLI:** `remember`, `revise`, `accept` and `observe` process a bounded batch after a successful commit. `contextualize`, `task-start` and `project-open` do so before retrieval. For a large backlog, leave a server connected or run `index` in separate batches of up to 128 until `indexed` and `failed` are both zero. Inspect `jobs` for unresolved work.
 - **Receipts:** `indexing: pending` describes commit time. To check a specific revision, give `index_status` its complete `reference`. In a model-enabled server, `wait: true` waits up to five seconds for that record. A pending or failed projection does not undo the save.
-- **Coverage:** `contextualize` reports `semantic: ready`, `partial` (incomplete index, changing candidates or bounded search), or `unavailable` (no usable encoder or incompatible index). `search` reports stored index coverage but does not run a semantic query. Lexical matches, direct reads and `explain` → `inspect` remain available even without vectors.
+- **Coverage:** `contextualize` reports `semantic: ready`, `partial` (incomplete or changing projections, or fewer candidates than requested from an index window), or `unavailable` (no usable encoder or incompatible index). `search` reports stored index coverage but does not run a semantic query. Lexical matches, direct reads and `explain` → `inspect` remain available even without vectors.
 
 ### Model selection and upgrades
 
@@ -159,7 +161,11 @@ Local operators can supply `observe` with `{key, origin, text}`, then `verify` w
 
 ## Embedded adapter boundaries
 
-`Config::with_sql` accepts a trusted `sql::Provider` for the local SQLite-compatible dialect. A session must be isolated, support positional binds, migrations and streamed rows, and roll back unfinished transactions on drop. Turso is the shipping adapter. `Config::with_index` accepts an `IndexFactory` building numeric-slot indexes over normalized, scoped windows; the engine still checks live heads, grants, revision and score bounds. VecStore HNSW is the default. Model roles are separately replaceable via `Embedding`, `Extract`, `Summary` and `CitationGenerator`; do not expose these configuration choices as agent tool arguments.
+`Config::with_sql` accepts a trusted `sql::Provider` for the local SQLite-compatible dialect. A session must be isolated, support positional binds, migrations and streamed rows, and roll back unfinished transactions on drop. Turso is the shipping adapter. Its retrieval queries depend on SQLite-style composite primary-key index names, `INDEXED BY`, `VALUES` common table expressions and `CROSS JOIN` loop ordering. The store must have only one writer: all changes go through its owning `Engine`.
+
+`Config::with_index` accepts an `IndexFactory` building numeric-slot indexes over normalized, scoped windows; the engine still checks live heads, grants, revision and score bounds. The default `FlatIndex` scores every eligible vector with VecStore’s SIMD dot product on normalized vectors. It reads bounded pages instead of excluding distant buckets. Hosts can still opt into approximate HNSW within each window with `Config::with_index(VecStoreIndex)`. No new embedding generation or file conversion is necessary. See [retrieval measurements](PERFORMANCE.md#retrieval-regression-benchmark) for the cache limits and benchmark command.
+
+Model roles are separately replaceable via `Embedding`, `Extract`, `Summary` and `CitationGenerator`; do not expose these configuration choices as agent tool arguments.
 
 ## Native Hermes tool access (Linux)
 

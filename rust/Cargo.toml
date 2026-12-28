@@ -44,3 +44,7 @@ windows-permissions = "0.2.4"
 
 [dev-dependencies]
 portable-pty = "0.9.0"
+
+[[bench]]
+name = "retrieval"
+harness = false

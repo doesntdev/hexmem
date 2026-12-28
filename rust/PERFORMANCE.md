@@ -4,6 +4,15 @@
 
 The proposed fast-path target is warm **authorized** D1 p95 below 100 μs for a small current record. Measure entry through permission, freshness and return. Time an index-only lookup, the complete CLI/MCP tool boundary, and a cited context packet separately. Redact actual prompts, identities, source text and tokens from observations. Report first-correct-record and complete-packet time separately. A warm subset does not establish latency across a cold corpus.
 
+## Retrieval regression benchmark
+
+From `rust/`, run `cargo bench --locked --bench retrieval`. This opt-in benchmark creates and removes a private local fixture. It does not access an agent profile or start an inference service. The deterministic vectors are **not** a Blink quality benchmark. They are wide enough that adding the 513th row forces a second page. Both the old routing cutoff and the new page boundary must leave the best candidate reachable, including the last ID in sort order.
+
+- The timer covers `Engine::semantic_search` for an authorized reader. The first call after population or a write is separate from the 32 subsequent calls. The benchmark checks the expected winner and coverage, then prints median and p95 timings. It also counts SQL reads at one, four and 32 distinct search terms and compares equally deep graphs with one and 16 links. It fails if reads grow per word or per linked document, or if the returned evidence fails the fixture checks. Absolute timings are machine-dependent.
+- For actual language quality, compare top-eight revision IDs against exhaustive cosine for the same encoder, scope, eligible population and query. Score the intended decision separately. Vary the corpus at 512 and 513, check larger sizes, include queries with no shared words and cases with no relevant decision at all. A positive cosine is not an instruction to inject context. Report `semantic` index coverage separately from the `partial` packet flag.
+- A default query scores all eligible projections, including recent changes. The owner keeps at most the first page of one scope and generation: at most 16,384 rows or 16 MiB of raw f32 vectors, whichever comes first. This is **not** an RSS limit. Metadata, index overhead, the encoder and transient rebuilds or later pages consume additional memory. Larger scopes stream the remaining pages by ID on each call. Time grows with the eligible population; the page budget never silently truncates recall.
+- An edit to a complete resident page can refresh only affected windows and partial tails. Expiry, switching scopes, replacing a generation, losing a page boundary, a large change set or trimming the cache can require a fresh read. Authorization, the active generation, the write epoch, expiration and current revision eligibility are checked before serving vector hits. Measure a new owner and the first read after writes, not only repeated warm queries.
+
 ## Inputs and interpretation
 
 Use a private evidence directory. After authorizing data and hardware, the report command is `cargo run --release --locked --bin measure -- --suite mixed --corpus "$HEXMEM_CORPUS"`. Supply the following files:
