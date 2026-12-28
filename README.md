@@ -2,7 +2,9 @@
 
 # HexMem, preserve understanding.
 
-HexMem is local-first memory for AI agents. Save a decision with the words that explain it. A new session can recover the decision, check the original passage, and see what changed without replaying the conversation.
+HexMem gives AI agents local memory across sessions. Save a decision and the words that explain it. A fresh chat can find it in different words, check the original passage and see what changed.
+
+**Semantic search is built in.** Blink-8M INT8 runs on your CPU. No model download, GPU, inference server or API key is needed for recall. HexMem combines meaning with keyword matches and keeps the recorded source separate from the model's ranking.
 
 **[Try the interactive demo](https://doesntdev.github.io/hexmem/#demo)** · [Rust guide](rust/README.md) · [Connect an MCP client](rust/README.md#attach-an-agent) · [Agent skills](rust/agents/README.md) · [Hermes on Linux](rust/README.md#native-hermes-tool-access-linux)
 
@@ -14,11 +16,18 @@ In the [example project](https://doesntdev.github.io/hexmem/#demo), a new agent 
 - **Recorded reason:** “The payroll team imports that file every Friday. Their system cannot read the API yet.”
 - **Source:** `rollout-notes.md`, revision 1, UTF-8 bytes `[55, 141)`. `inspect` reopens the cited passage and checks it against the saved source.
 
-The demo replays real v3 tool calls against fictional notes, written in one MCP process and retrieved in another. Try the backup question, too. The schedule is on file, but its reason is `unknown`.
+The demo replays real MCP responses from fictional notes. Try **“How do we avoid double billing?”** The keyword search found no matching statements or aliases. `contextualize` ranked the payment-retry decision first and returned a quote from the incident note with its citation. The backup example shows the opposite limit: a recorded schedule with an `unknown` reason.
 
 ## Set up local agents
 
-The guided installer is part of the Rust executable. In this checkout, with stable Rust, start it from the repository root:
+The guided installer is part of the Rust executable. With Git, current stable Rust and a native C/C++ toolchain, start from a fresh checkout:
+
+```sh
+git clone https://github.com/doesntdev/hexmem.git
+cd hexmem
+```
+
+From the repository root:
 
 ```sh
 cargo run --release --locked --manifest-path rust/Cargo.toml --bin hexmem -- setup
@@ -32,7 +41,9 @@ Select one or more clients with **Space**, continue with **Enter**, then review 
 
 Use the printed executable path for `setup`, `doctor` and `uninstall`. The last disconnects selected managed clients and keeps stored memories. See the [installation guide](rust/README.md#guided-setup) for details.
 
-The [download page](https://doesntdev.github.io/hexmem/#quickstart) offers one-paste commands only for a [signed and qualified release](tools/install/RELEASE.md). A source checkout is not proof of a published binary. Use the source command above until the relevant download is available.
+**Already using v3?** Close old clients, run the updated wizard and select **Repair or update** for each managed connection. For a manually configured server, [change its executable, not its store](rust/README.md#upgrading-an-existing-v3-connection). Do not run `init` again. Existing pending decisions are indexed when the updated server connects.
+
+The [quickstart](https://doesntdev.github.io/hexmem/#quickstart) shows the source path until a [signed native installer](tools/install/RELEASE.md) is available for your platform.
 
 ## Run v3 locally
 
@@ -43,9 +54,10 @@ From the repository root, with a recent stable Rust toolchain and Cargo’s bin 
 ```sh
 cargo install --locked --path rust --bin hexmem
 hexmem --version
+hexmem model-info
 ```
 
-Create the local writer grant **once** in a fresh directory:
+Create the local writer grant **once** in a fresh directory. If `hexmem-demo` already exists, use a new path in both blocks below:
 
 ```sh
 root="$HOME/.local/share/hexmem-demo"
@@ -61,17 +73,22 @@ hm() {
 }
 hm remember <<'JSON'
 {
-  "key": "exports-1",
-  "statement": "Keep the CSV export.",
-  "origin": "rollout.md",
-  "source": "Payroll imports the CSV every Friday.",
-  "quote": "Payroll imports the CSV every Friday."
+  "key": "payments-47",
+  "statement": "Check the payment status before retrying a timeout.",
+  "origin": "incident-47.md",
+  "source": "Checkout incident #47\nThe first request timed out at checkout.\nThe bank had already charged the card. Our retry charged it a second time.\nCheck the payment status before retrying a timeout.",
+  "quote": "The bank had already charged the card. Our retry charged it a second time.",
+  "aliases": [
+    "payment retries",
+    "timed-out payment"
+  ]
 }
 JSON
-echo '{"query":"Why keep CSV?"}' | hm contextualize
+echo '{"query":"How do we avoid double billing?"}' | hm search
+echo '{"query":"How do we avoid double billing?"}' | hm contextualize
 ```
 
-Read `matches[0].decision.reason` for the quote and citation. `contextualize` combines keywords with [Blink-8M INT8](rust/models/blink-8M-int8/NOTICE.txt) running on your CPU. The model is built into the executable. `semantic: ready` means the index is available, not that the top result is correct. Use `hm tools` for the full schemas.
+In this fresh store, `search` returns an empty `hits` list. `contextualize` finds the payment decision. Read `matches[0].decision.reason` for the quote and citation. `semantic: ready` means the index is available, not that the top result is correct. See [index coverage](rust/README.md#local-search-source-capture-and-host-events) and [model selection](rust/README.md#model-selection-and-upgrades), or run `hm tools` for the full schemas.
 
 ## Connect an agent
 
@@ -103,4 +120,4 @@ The kit includes a [two-session walkthrough](rust/agents/README.md#try-two-sessi
 - **Build context on demand.** Retrieve supporting and opposing records, distinguish leads from quoted reasons, and inspect the saved source. A recorded explanation is [not proof that the decision worked](rust/README.md#claims-and-checks).
 - **Keep a history.** Revise a decision without rewriting its prior evidence. Read [history and withdrawal semantics](rust/README.md#history-withdrawal-and-offline-transfer) before using `forget`.
 
-See the [restart example in Rust](rust/tests/agent_restart.rs), [retrieval measurement criteria](rust/PERFORMANCE.md), and [AGPL-3.0-only license](LICENSE).
+See the [restart example in Rust](rust/tests/agent_restart.rs), [retrieval measurement criteria](rust/PERFORMANCE.md), [AGPL-3.0-only license](LICENSE) and [MIT notices for Blink and Model2Vec](rust/models/blink-8M-int8/NOTICE.txt).

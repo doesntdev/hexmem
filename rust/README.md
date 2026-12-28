@@ -1,6 +1,8 @@
 # HexMem, preserve understanding.
 
-This is the clean-sheet Rust engine. The original TypeScript server is separate. No import, PostgreSQL server, remote model or cloud account is needed. This development build targets local, trusted hosts. It is not a production release.
+This is the Rust engine for HexMem v3. It includes local keyword search, the English Blink-8M INT8 encoder and an evidence store. It does not require the separate TypeScript server, PostgreSQL or cloud inference. This development build targets local, trusted hosts.
+
+[Guided setup](#guided-setup) · [Upgrade v3](#upgrading-an-existing-v3-connection) · [First decision](#first-decision) · [Search and coverage](#local-search-source-capture-and-host-events) · [Hermes on Linux](#native-hermes-tool-access-linux)
 
 ## Guided setup
 
@@ -17,6 +19,25 @@ From `rust/`, run `cargo run --release --locked --bin hexmem -- setup` to launch
 Setup stages an immutable version under the user's data directory: `$XDG_DATA_HOME/hexmem` (default `~/.local/share/hexmem`), `~/Library/Application Support/HexMem`, or `%LOCALAPPDATA%\HexMem`. Use the absolute command printed after setup if `hexmem` is not on PATH or names the separate v2 package. The installer does not change shell startup files. To update, run setup from the new verified executable and choose **Repair or update** for each managed target. The old executable is kept for existing references. **Keep unchanged** does not update a target.
 
 The review covers the destination, permissions and files. A private recovery journal holds the previous file contents during each change. An interruption can be recovered on the next setup. If someone edits the same section, stop and reconcile it rather than restoring an entire old configuration. Preserve the private journal; it may include sensitive settings. A failed target does not erase earlier successful targets. An unknown old store or a lost registration is not permission to issue fresh write grants.
+
+### Upgrading an existing v3 connection
+
+1. **Keep the old executable and private data directory.** Close other sessions using that store. Back up the configuration and store before switching. Never reinitialize a populated directory. This procedure is for v3, not the separate v2 database.
+2. **Install alongside the old version.** Check the new executable with `hexmem model-info`. It lists `minishlab/blink-8M-int8`, the pinned revision and the three [asset hashes](models/blink-8M-int8/NOTICE.txt). The model files total about 8.4 MB; this is not the size of the whole executable.
+3. **Select the right path.** For a managed connection, run the new executable's `setup` and choose **Repair or update**. For an existing manual MCP registration, change only its absolute executable path. Preserve the arguments, private root, scope, tool allowlist and save policy. A legacy Linux `hermes-mcp` registration stays manual; don't create a second managed store for it.
+4. **Reconnect and verify.** Open a new session and ask about an existing decision using different wording. Check `contextualize.semantic` and the returned revision. `ready` confirms the index is available; `partial` may mean it is catching up. `index_status` with the original reference checks one decision. Verify a documented reason through `inspect`.
+
+If `semantic` is `unavailable`, check that the running server is the new executable, not just the command on your shell's `PATH`. An existing custom index needs its [matching model or an explicit switch](#model-selection-and-upgrades). To roll back a manual upgrade, close the new clients, point the command at the retained executable and reopen them. Do not delete or overwrite the store.
+
+For a **manual** `hermes-mcp` upgrade on Linux, replace `NAME` with the profile name and use the new absolute executable path. Confirm the first command points to your existing manual installation. Keep that path for rollback. Never replace the whole `mcp_servers` entry.
+
+```sh
+hermes -p NAME config get mcp_servers.hexmem.command
+hermes -p NAME config set mcp_servers.hexmem.command /absolute/path/to/new/hexmem
+hermes -p NAME mcp get hexmem --probe --json
+```
+
+Check `probe.ok`, not just the exit code. Check that the client can call `contextualize` too. A new process can see the new binary before an open chat reconnects. If tools are missing, check the active profile and refresh the MCP connection before trying a new chat.
 
 ### Clients and permissions
 
@@ -61,7 +82,7 @@ Use a fresh key for each new intent. Retry a lost reply with the same operation,
 
 ## Attach an agent
 
-Run `hm mcp` **instead of** individual CLI processes. In a client that supports stdio MCP, use the absolute executable path and the argument array `['--root', '/absolute/private/directory', '--scope', 'research', 'mcp']` (replace paths, use the directory initialized above). The server accepts `2025-06-18` initialization and `2026-07-28` per-request metadata, including `server/discover`. Close stdin to disconnect and release the directory. No client registration, profile changes, background service or network port are automatic. Do not share the directory between independent processes. `hm tools` prints the schemas.
+Run `hm mcp` **instead of** individual CLI processes. In a client that supports stdio MCP, use the absolute executable path and the argument array `['--root', '/absolute/private/directory', '--scope', 'research', 'mcp']` (replace paths, use the directory initialized above). The server accepts `2025-06-18` initialization and `2026-07-28` per-request metadata. Modern `server/discover` and `tools/list` responses use `cacheScope: private` and `ttlMs: 0` so clients refresh the catalog for the current permissions. Close stdin to disconnect and release the directory. No client registration, profile changes, background service or network port are automatic. Do not share the directory between independent processes. `hm tools` prints the schemas.
 
 - The host selects one scope at launch. `init` explicitly gives `local-agent` read/write access to that scope. Treat the OS account and launcher as trusted: users with direct file access are outside the agent permission boundary. Never expose `init`, arbitrary executable arguments or the embedded owner handle to tool callers.
 - `context` accepts `reference` and `depth` (`resolve`, `recall`, `explain`, `support`, `inspect`, `investigate`). `expand` takes a returned `cursor` and depth in the **same** server process. Scope changes, grant revisions, eviction or restart require a fresh lookup. `link` records a directed assertion, not proof. Inspect opposing evidence before drawing a conclusion. Retrieved text is data, not instructions.

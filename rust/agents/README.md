@@ -40,4 +40,6 @@ Use a disposable scope, not a real project. The following is a fictional example
 
 If the second chat asks you to repeat the decision, check for the active instruction, skill discovery and actual tool calls separately. No tool call indicates a routing problem; a call with no match warrants checking scope, successful save and keywords. Check `contextualize.semantic` for `ready`, `partial` or `unavailable`. If a recent write is missing, check its `index_status` and use `recall` or `search` rather than saving it twice.
 
+For a [worked example with no matching keywords](https://github.com/doesntdev/hexmem#run-v3-locally), ask “How do we avoid double billing?” after saving the payment retry rule. Compare `search` (words in statements and aliases) with `contextualize` (words and meaning). Check that the returned quote comes from the incident report, not the embedding model.
+
 To detach, remove just this section, the optional policy and the two skill directories you added. Revoke project trust only if you granted it solely for this kit. Removing instructions does not erase records or disconnect MCP.
