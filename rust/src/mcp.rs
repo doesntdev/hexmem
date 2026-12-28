@@ -151,6 +151,11 @@ async fn handle(session: &impl Endpoint, phase: &mut Phase, v: Value) -> Option<
     if modern {
         result["resultType"] = json!("complete");
         result["_meta"][SERVER] = server_info();
+        if matches!(method, "server/discover" | "tools/list") {
+            // These catalogs depend on the binding and its current grants.
+            result["cacheScope"] = json!("private");
+            result["ttlMs"] = json!(0);
+        }
     }
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }

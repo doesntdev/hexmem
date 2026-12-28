@@ -29,6 +29,13 @@ async fn same_access_both_dialects() {
     );
     let mut legacy = client(h, &id);
     let legacy_list = legacy.rpc("tools/list", json!({}));
+    // Modern clients require cache hints. Profiles can have different grants.
+    for reply in [&discovery, &list] {
+        assert_eq!(reply["result"]["cacheScope"], "private");
+        assert_eq!(reply["result"]["ttlMs"], 0);
+    }
+    assert!(legacy_list.get("cacheScope").is_none());
+    assert!(legacy_list.get("ttlMs").is_none());
     assert_eq!(legacy_list["tools"], list["result"]["tools"]);
     let search = request(
         "tools/call",
