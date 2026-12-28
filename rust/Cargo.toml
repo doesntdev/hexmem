@@ -28,6 +28,7 @@ tempfile = "3"
 console = "0.16.3"
 anyhow = "1.0.105"
 same-file = "1.0.6"
+serde-saphyr = { version = "3.2.0", default-features = false, features = ["deserialize"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }

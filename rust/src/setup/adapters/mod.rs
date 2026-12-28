@@ -4,6 +4,7 @@ use super::{
     transaction::{Change, digest, read_text},
 };
 use crate::managed;
+mod hermes;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -139,6 +140,18 @@ impl Edits {
             }
         })
     }
+    fn skills(&mut self, dir: &Path, mode: Mode) -> Result<()> {
+        for &(file, data) in super::kit::files() {
+            let Some(relative) = file.strip_prefix(".agents/skills/") else {
+                continue;
+            };
+            if mode == Mode::ReadOnly && relative.starts_with("hexmem-remember/") {
+                continue;
+            }
+            self.exclusive(&dir.join(relative), std::str::from_utf8(data)?.into())?;
+        }
+        Ok(())
+    }
     fn exclusive(&mut self, path: &Path, text: String) -> Result<()> {
         let change = self.get(path)?;
         ensure!(
@@ -246,13 +259,14 @@ impl Adapter for Manual {
 }
 pub(super) fn adapter(client: Client) -> Result<&'static dyn Adapter> {
     match client {
+        Client::Hermes => Ok(&hermes::Hermes),
         Client::Manual => Ok(&Manual),
         _ => bail!("no adapter for this client"),
     }
 }
 pub(super) fn detect(host: &Host) -> Result<Vec<Target>> {
     let mut rows = vec![];
-    for id in [Client::Manual] {
+    for id in [Client::Hermes, Client::Manual] {
         let adapter = adapter(id)?;
         for mut t in adapter.detect(host)? {
             t.state = match adapter.existing(&t) {

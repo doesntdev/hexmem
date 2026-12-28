@@ -194,8 +194,8 @@ impl Target {
     pub fn modes(&self) -> Vec<Mode> {
         match self.client {
             Client::Cli | Client::Manual => vec![Mode::ReadOnly],
-            Client::Hermes | Client::Claude => vec![Mode::ReadOnly, Mode::Confirmed],
-            Client::Codex | Client::OpenCode => {
+            Client::Claude => vec![Mode::ReadOnly, Mode::Confirmed],
+            Client::Hermes | Client::Codex | Client::OpenCode => {
                 vec![Mode::OnRequest, Mode::ReadOnly, Mode::Confirmed]
             }
         }
