@@ -15,7 +15,7 @@ Write only on a direct request or under an approved retention policy. A connecte
      "key": "atlas-rollout-17-csv",
      "statement": "Atlas keeps the CSV export alongside the API.",
      "origin": "rollout.md",
-     "source": "Keep the CSV export because Payroll imports it every Friday.",
+     "source": "Atlas keeps the CSV export alongside the API because Payroll imports it every Friday.",
      "quote": "Payroll imports it every Friday.",
      "aliases": ["Atlas payroll export"]
    }

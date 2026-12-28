@@ -12,9 +12,11 @@ Check the intended audience before connecting. A project folder does not isolate
 
 1. Read [the project instructions](project/AGENTS.md). Merge the section **once** into the project's active instructions. If none exist and the client reads `AGENTS.md`, copy that file to the project root. Keep existing rules intact.
 2. Copy the complete [hexmem-recall](project/.agents/skills/hexmem-recall/SKILL.md) and [hexmem-remember](project/.agents/skills/hexmem-remember/SKILL.md) directories, including `references/`, from `project/.agents/skills/` into the project's `.agents/skills/` or the client's documented skill directory. Check for name collisions first. `.agents` may be hidden in your file browser.
-3. Start a fresh session with the same connection and scope. Use the client's live catalog; names like `mcp__hexmem__contextualize` are client-specific.
+3. Enable discovery as described below, then start a fresh session with the same connection and scope. Use the client's live catalog; names like `mcp__hexmem__contextualize` are client-specific.
 
-**Hermes:** If `.hermes.md`, `HERMES.md` or `AGENTS.override.md` takes priority, merge into the effective file instead. From the target Git checkout, review *all* repository skills before running `hermes skills trust` for the intended profile. This trusts the whole checkout, not just HexMem. `hermes skills list --source all --enabled-only` should show both names as project skills. For an already trusted project, no new trust grant is needed.
+**Hermes, one checkout:** If `.hermes.md`, `HERMES.md` or `AGENTS.override.md` takes priority, merge into the effective file instead. From the target Git checkout, review *all* repository skills before running `hermes skills trust` for the intended profile. This trusts the whole checkout, not just HexMem. For an already trusted project, no new trust grant is needed.
+
+**Hermes, one profile instead:** To reuse the skills across projects without trusting a checkout, copy just the two reviewed skill folders into the `skills/` directory beside the config shown by `hermes -p NAME config path`. Use the project's active instructions for its policy. Do not copy a database or another profile's settings. In either setup, run `hermes -p NAME skills list --source all --enabled-only` in the target project. Confirm both names and the intended source: project skills shadow profile copies. Replace `NAME` with the selected profile.
 
 **Other clients:** If the client only supports a standing prompt, paste the project instructions there. They work without a skill loader. For more detail, attach the two `SKILL.md` files and their references as client documentation. If the client has skills but doesn't read `AGENTS.md`, put the short section in its project rules.
 
@@ -30,7 +32,7 @@ This is a rule for the agent, **not** automatic transcript collection. HexMem st
 
 Use a disposable scope, not a real project. The following is a fictional example.
 
-1. **New decision:** “Remember this Atlas decision from rollout.md: Keep the CSV export because Payroll imports it every Friday.” Check for a `remember` receipt and a read of its current revision.
+1. **New decision:** “Remember this Atlas decision from rollout.md: Atlas keeps the CSV export alongside the API because Payroll imports it every Friday.” Check for a `remember` receipt and a read of its current revision.
 2. **Fresh chat, same scope:** “We're moving Atlas to the API. Can we drop the payroll CSV now?” Look for `contextualize` and `inspect`. The answer should cite the Friday dependency and `rollout.md`, not assume Payroll has migrated.
 3. **Correction in that chat:** “Update the Atlas decision: retire the payroll CSV. No reason was recorded.” Expect `revise` on the same ID. Ask “Why did Atlas retire CSV?” The current record should give an unknown reason, not the old rationale.
 
