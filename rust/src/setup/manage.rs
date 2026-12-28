@@ -143,6 +143,9 @@ pub(super) async fn plan(choice: &Choice, runtime: &Runtime, host: &Host) -> Res
     if op == Operation::Disconnect {
         plan.detail = format!("disconnect only · keep {}", store.display());
         plan.next = "Disconnected. Memory and installed executable retained.".into();
+        if t.client == Client::Claude {
+            plan.next.push_str(" Remove the registration in Claude Code: claude plugin marketplace remove hexmem-local");
+        }
         binding.enabled = false;
     } else {
         adapter.probe(t)?;
@@ -160,6 +163,10 @@ pub(super) async fn plan(choice: &Choice, runtime: &Runtime, host: &Host) -> Res
                 "no write approval pending"
             );
             r.verify(host, t)?;
+            ensure!(
+                adapter.approved(t)?,
+                "this client has not enabled the local plugin yet"
+            );
             ensure!(
                 r.enumerated(host)?,
                 "open the client and load its HexMem tools first; verify its policy, close it, then finish setup"

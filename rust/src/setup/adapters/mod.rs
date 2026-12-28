@@ -4,6 +4,7 @@ use super::{
     transaction::{Change, digest, read_text},
 };
 use crate::managed;
+mod claude;
 mod codex;
 mod hermes;
 mod opencode;
@@ -228,6 +229,9 @@ pub(super) trait Adapter {
     fn existing(&self, target: &Target) -> Result<bool>;
     fn plan(&self, spec: &Install<'_>, edits: &mut Edits) -> Result<String>;
     /// Report higher-priority overrides separately from an installed file.
+    fn approved(&self, _target: &Target) -> Result<bool> {
+        Ok(true)
+    }
     fn probe(&self, _target: &Target) -> Result<()> {
         Ok(())
     }
@@ -264,6 +268,7 @@ pub(super) fn adapter(client: Client) -> Result<&'static dyn Adapter> {
         Client::Hermes => Ok(&hermes::Hermes),
         Client::Codex => Ok(&codex::Codex),
         Client::OpenCode => Ok(&opencode::OpenCode),
+        Client::Claude => Ok(&claude::ClaudeCode),
         Client::Manual => Ok(&Manual),
         _ => bail!("no adapter for this client"),
     }
@@ -274,6 +279,7 @@ pub(super) fn detect(host: &Host) -> Result<Vec<Target>> {
         Client::Hermes,
         Client::Codex,
         Client::OpenCode,
+        Client::Claude,
         Client::Manual,
     ] {
         let adapter = adapter(id)?;

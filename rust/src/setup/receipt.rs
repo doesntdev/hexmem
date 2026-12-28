@@ -169,6 +169,12 @@ pub(super) async fn diagnose(host: &Host, target: &Target) -> Report {
             read_text(&path(host, &target.id()))?.context("no matching installer receipt")?;
         let r = Receipt::parse(&text, host, &target.id())?;
         r.verify(host, target)?;
+        if !adapters::adapter(target.client)?.approved(target)? {
+            report.state = "approval required";
+            report.next =
+                "Enable the local HexMem plugin in your client and check its tool list.".into();
+            return Ok(());
+        }
         let live = managed::online(host, &r.binding).await?;
         report.online = Some(live);
         report.tools_seen = r.enumerated(host)?;
