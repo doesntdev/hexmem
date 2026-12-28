@@ -21,11 +21,13 @@ pub(super) struct Screen {
     lines: usize,
 }
 impl Screen {
-    pub fn new(plain: bool) -> Self {
+    pub fn new(plain: bool, row_count: usize) -> Self {
         let term = Term::stdout();
         let (height, width) = term.size();
-        let plain =
-            plain || env::var_os("TERM").is_some_and(|s| s == "dumb") || width < 64 || height < 14;
+        let plain = plain
+            || env::var_os("TERM").is_some_and(|s| s == "dumb")
+            || width < 64
+            || usize::from(height) < (row_count + 7).max(14);
         Self {
             term,
             plain,
@@ -266,7 +268,12 @@ pub(super) fn choose(
                 if rows.iter().filter(|other| other.label() == label).count() > 1 {
                     format!("{label} · {} · {}", r.home.display(), r.state.label())
                 } else {
-                    format!("{:<28} {}", label, r.state.label())
+                    let status = if r.client == Client::Manual && r.state == State::Available {
+                        "manual import · read only"
+                    } else {
+                        r.state.label()
+                    };
+                    format!("{label:<28} {status}")
                 }
             })
             .collect();

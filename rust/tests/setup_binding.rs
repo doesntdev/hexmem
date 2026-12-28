@@ -95,3 +95,48 @@ async fn manual_binding_is_private() {
         1
     );
 }
+
+#[test]
+fn named_exports_are_private_and_leave_client_files_alone() {
+    let d = home();
+    let h = d.path();
+    let profiles = [
+        "Cursor",
+        "Gemini CLI",
+        "VS Code / Copilot",
+        "OpenClaw",
+        "Claude Desktop",
+    ];
+    let menu = format!("@{}", profiles.join("|"));
+    setup(h, &[&menu, "@Read only", "apply"]);
+    let mut ids = std::collections::BTreeSet::new();
+    for label in profiles {
+        let id = target_id(h, label);
+        assert!(ids.insert(id.clone()));
+        let dir = data(h).join("manual").join(&id);
+        let config: Value =
+            serde_json::from_slice(&fs::read(dir.join("mcp.json")).unwrap()).unwrap();
+        let entry = if label == "OpenClaw" {
+            &config["mcp"]["servers"]["hexmem"]
+        } else {
+            &config["mcpServers"]["hexmem"]
+        };
+        assert_eq!(entry["args"], json!(["connect", "--binding", id]));
+        if label == "VS Code / Copilot" {
+            assert_eq!(entry["type"], "stdio");
+        }
+        assert!(
+            dir.join("skills/hexmem-recall/references/lookups.md")
+                .is_file()
+        );
+        assert!(!dir.join("skills/hexmem-remember").exists());
+        assert!(
+            fs::read_to_string(dir.join("instructions.md"))
+                .unwrap()
+                .contains(label)
+        );
+    }
+    for name in [".cursor", ".gemini", ".copilot", ".openclaw", ".claude"] {
+        assert!(!h.join(name).exists());
+    }
+}

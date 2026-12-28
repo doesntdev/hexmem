@@ -7,6 +7,7 @@ use crate::managed;
 mod claude;
 mod codex;
 mod hermes;
+mod manual;
 mod opencode;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -271,40 +272,13 @@ pub(super) trait Adapter {
         Ok(())
     }
 }
-struct Manual;
-impl Adapter for Manual {
-    fn detect(&self, host: &Host) -> Result<Vec<Target>> {
-        Ok(vec![Target::new(Client::Manual, host.data.clone())])
-    }
-    fn existing(&self, t: &Target) -> Result<bool> {
-        Ok(t.home
-            .join("manual")
-            .join(t.id())
-            .join("mcp.json")
-            .try_exists()?)
-    }
-    fn plan(&self, spec: &Install<'_>, edits: &mut Edits) -> Result<String> {
-        ensure!(
-            spec.mode == Mode::ReadOnly,
-            "manual clients have read-only access"
-        );
-        let dir = spec.host.data.join("manual").join(&spec.id);
-        let path = dir.join("mcp.json");
-        edits.exclusive(&path, serde_json::to_string_pretty(&spec.export())?)?;
-        edits.exclusive(&dir.join("instructions.md"), super::kit::policy(spec.mode))?;
-        Ok(format!(
-            "Manual · add the command and arguments from {} to your app. Not connected yet.",
-            path.display()
-        ))
-    }
-}
 pub(super) fn adapter(client: Client) -> Result<&'static dyn Adapter> {
     match client {
         Client::Hermes => Ok(&hermes::Hermes),
         Client::Codex => Ok(&codex::Codex),
         Client::OpenCode => Ok(&opencode::OpenCode),
         Client::Claude => Ok(&claude::ClaudeCode),
-        Client::Manual => Ok(&Manual),
+        Client::Manual => Ok(&manual::Manual),
         _ => bail!("no adapter for this client"),
     }
 }

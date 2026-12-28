@@ -155,7 +155,7 @@ async fn run(opts: Setup, doctor: bool, uninstall: bool) -> Result<ExitCode> {
         );
         return Ok(ExitCode::from(2));
     }
-    let mut term = Screen::new(opts.plain);
+    let mut term = Screen::new(opts.plain, rows.len());
     let mut state = Choices::default();
     if transaction::read_text(&host.data.join("pending.json"))?.is_some() {
         term.draw("HexMem found an interrupted installation. Restore the unfinished change?\n a Restore   Any other key Cancel")?;

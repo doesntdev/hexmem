@@ -172,6 +172,8 @@ impl Target {
     pub fn label(&self) -> String {
         if self.profile.is_empty() {
             self.client.label().into()
+        } else if self.client == Client::Manual {
+            self.profile.clone()
         } else {
             format!("{} / {}", self.client.label(), self.profile)
         }
