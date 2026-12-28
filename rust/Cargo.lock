@@ -1051,6 +1051,7 @@ dependencies = [
  "clap",
  "console",
  "interprocess",
+ "jsonc-parser",
  "miniz_oxide",
  "portable-pty",
  "rustix 1.1.7",
@@ -1492,6 +1493,15 @@ dependencies = [
  "futures-util",
  "tokio",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "jsonc-parser"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d6acd8814253b75f9e4bf41ce7d0900a1c44fd34407fe13db33949cfb8366480"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

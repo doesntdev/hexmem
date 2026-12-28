@@ -6,6 +6,7 @@ use super::{
 use crate::managed;
 mod codex;
 mod hermes;
+mod opencode;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -262,13 +263,19 @@ pub(super) fn adapter(client: Client) -> Result<&'static dyn Adapter> {
     match client {
         Client::Hermes => Ok(&hermes::Hermes),
         Client::Codex => Ok(&codex::Codex),
+        Client::OpenCode => Ok(&opencode::OpenCode),
         Client::Manual => Ok(&Manual),
         _ => bail!("no adapter for this client"),
     }
 }
 pub(super) fn detect(host: &Host) -> Result<Vec<Target>> {
     let mut rows = vec![];
-    for id in [Client::Hermes, Client::Codex, Client::Manual] {
+    for id in [
+        Client::Hermes,
+        Client::Codex,
+        Client::OpenCode,
+        Client::Manual,
+    ] {
         let adapter = adapter(id)?;
         for mut t in adapter.detect(host)? {
             t.state = match adapter.existing(&t) {
