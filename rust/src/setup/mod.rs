@@ -187,8 +187,9 @@ async fn run(opts: Setup, doctor: bool, uninstall: bool) -> Result<ExitCode> {
         if plans.iter().any(|p| p.stage) {
             view.push_str(&format!("\n  Runtime: {}\n", runtime.path.display()));
         }
+        let mut details = String::new();
         for p in &plans {
-            p.describe(&mut view);
+            p.describe(&mut view, &mut details);
             ok &= p.ok;
         }
         if !plans.iter().any(|p| p.needs_lock()) {
@@ -202,9 +203,7 @@ async fn run(opts: Setup, doctor: bool, uninstall: bool) -> Result<ExitCode> {
                 ExitCode::FAILURE
             });
         }
-        view.push_str("\n  a Apply    b Back    Any other key Cancel");
-        term.draw(&view)?;
-        match wizard::confirm(&mut term)? {
+        match wizard::review(&mut term, &view, &details)? {
             Nav::Next => {}
             Nav::Back => continue,
             Nav::Cancel => break,
@@ -242,4 +241,8 @@ async fn run(opts: Setup, doctor: bool, uninstall: bool) -> Result<ExitCode> {
     }
     println!("Cancelled · no changes.");
     Ok(ExitCode::from(130))
+}
+
+pub(crate) fn writer_ready(host: &Host, binding: &crate::managed::Binding) -> bool {
+    receipt::writer_ready(host, binding).is_ok()
 }

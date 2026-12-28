@@ -78,6 +78,9 @@ impl Receipt {
             transaction::regular(&self.runtime)? && file_hash(&self.runtime)? == self.digest,
             "missing or changed runtime"
         );
+        self.verify_policy(host, t)
+    }
+    fn verify_policy(&self, host: &Host, t: &Target) -> Result<()> {
         let adapter = adapters::adapter(self.client)?;
         let mut check = Edits::open(&self.files, false)?;
         adapter.plan(&self.spec(t, host), &mut check)?;
@@ -206,4 +209,24 @@ pub(super) async fn diagnose(host: &Host, target: &Target) -> Report {
         report.ok = false;
     }
     report
+}
+
+/// A changed or missing policy must never silently turn prompted writes into
+/// automatic ones. User-owned settings are read in memory and never logged.
+pub(super) fn writer_ready(host: &Host, binding: &Binding) -> Result<()> {
+    let text = read_text(&path(host, &binding.id))?.context("missing receipt")?;
+    let receipt = Receipt::parse(&text, host, &binding.id)?;
+    ensure!(
+        receipt.active
+            && &receipt.binding == binding
+            && binding.enabled
+            && binding.mode != Mode::ReadOnly,
+        "inactive writer"
+    );
+    let target = receipt.target();
+    ensure!(
+        adapters::adapter(target.client)?.approved(&target)?,
+        "client permission unavailable"
+    );
+    receipt.verify_policy(host, &target)
 }

@@ -29,7 +29,7 @@ console = "0.16.3"
 anyhow = "1.0.105"
 same-file = "1.0.6"
 serde-saphyr = { version = "3.2.0", default-features = false, features = ["deserialize"] }
-toml_edit = "0.25.22"
+toml_edit = { version = "0.25.22", features = ["serde"] }
 jsonc-parser = { version = "0.35.0", features = ["serde_json"] }
 
 [target.'cfg(unix)'.dependencies]

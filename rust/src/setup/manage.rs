@@ -22,7 +22,7 @@ pub(super) struct Plan {
     pub ok: bool,
 }
 impl Plan {
-    pub fn describe(&self, view: &mut String) {
+    pub fn describe(&self, view: &mut String, details: &mut String) {
         view.push_str(&format!("\n  {}  ·  {}\n", self.title, self.detail));
         for edit in self.changes.iter().filter(|c| c.changed()) {
             let action = match (&edit.before, &edit.after) {
@@ -30,7 +30,7 @@ impl Plan {
                 (_, None) => "−",
                 _ => "~",
             };
-            view.push_str(&format!("    {action} {}\n", edit.path.display()));
+            details.push_str(&format!("    {action} {}\n", edit.path.display()));
         }
     }
     pub fn needs_lock(&self) -> bool {
@@ -194,6 +194,15 @@ pub(super) async fn plan(choice: &Choice, runtime: &Runtime, host: &Host) -> Res
             binding.mode.label(),
             spec.store().display()
         );
+        let keys = match t.client {
+            Client::Hermes => "mcp_servers.hexmem · skills.auto_load · profile skills",
+            Client::Codex => "mcp_servers.hexmem · user instructions · private skills",
+            Client::OpenCode => "mcp.hexmem · native permissions · user instructions and skills",
+            Client::Claude => "local plugin and marketplace · native approval required",
+            Client::Manual => "manual MCP export and instructions",
+            Client::Cli => "CLI only",
+        };
+        plan.detail.push_str(&format!("\n    {keys}"));
         plan.next = tip;
         if plan.activation.is_some() {
             plan.detail.push_str("\n    Apply only if you verified the active guidance and write controls in the client. This enables writes.");

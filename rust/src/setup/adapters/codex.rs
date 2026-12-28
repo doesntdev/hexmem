@@ -103,3 +103,18 @@ impl Adapter for Codex {
         Ok(())
     }
 }
+
+pub(super) fn check_inverse(current: &str, clean: &str) -> Result<()> {
+    let parse = |s: &str| {
+        toml_edit::de::from_str::<serde_json::Value>(s)
+            .map_err(|_| anyhow::anyhow!("review the Codex settings before disconnecting"))
+    };
+    let mut expected = parse(current)?;
+    let after = parse(clean)?;
+    super::remove_section(&mut expected, &after, "mcp_servers")?;
+    ensure!(
+        expected == after,
+        "removing this table would move unrelated Codex settings"
+    );
+    Ok(())
+}

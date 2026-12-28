@@ -233,3 +233,35 @@ impl Adapter for Hermes {
         Ok(())
     }
 }
+
+pub(super) fn check_inverse(current: &str, clean: &str) -> Result<()> {
+    let mut expected = parse(current)?;
+    let after = parse(clean)?;
+    super::remove_section(&mut expected, &after, "mcp_servers")?;
+    let names = expected
+        .pointer_mut("/skills/auto_load")
+        .and_then(Value::as_array_mut)
+        .context("changed Hermes skill settings")?;
+    let position = names
+        .iter()
+        .position(|v| v == POLICY)
+        .context("policy moved")?;
+    names.remove(position);
+    if names.is_empty() && after.pointer("/skills/auto_load").is_none() {
+        let skills = expected["skills"]
+            .as_object_mut()
+            .context("changed skills section")?;
+        skills.remove("auto_load");
+        if skills.is_empty() && after.get("skills").is_none() {
+            expected
+                .as_object_mut()
+                .context("invalid root")?
+                .remove("skills");
+        }
+    }
+    ensure!(
+        expected == after,
+        "removing HexMem would affect unrelated Hermes settings"
+    );
+    Ok(())
+}

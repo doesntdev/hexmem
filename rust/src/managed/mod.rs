@@ -188,6 +188,13 @@ impl Local {
         {
             return mcp::outcome(Err(Error::NotFound));
         }
+        if matches!(name, "remember" | "revise")
+            && !crate::setup::writer_ready(&self.host, &self.binding)
+        {
+            return mcp::outcome(Err(Error::Invalid(
+                "writer policy changed; run hexmem doctor",
+            )));
+        }
         self.session.invoke(name, args).await
     }
 }

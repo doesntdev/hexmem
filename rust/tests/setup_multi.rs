@@ -16,7 +16,16 @@ fn two_selected_one_untouched() {
     let original = "{\n// owner note\n\"mcp\":{\"other\":{\"type\":\"local\",\"command\":[\"other\"]},},\n\"permissions\":[],\n}";
     fs::write(&cfg, original).unwrap();
     let row = "@Codex CLI|OpenCode";
-    setup(h, &[row, "@Read only", "@Save when I ask", "a"]);
+    setup(
+        h,
+        &[
+            row,
+            "@Choose separately",
+            "@Read only",
+            "@Save when I ask",
+            "a",
+        ],
+    );
     let saved = fs::read_to_string(&cfg).unwrap();
     assert!(saved.contains("// owner note"));
     let parsed: Value =
@@ -77,4 +86,43 @@ fn two_selected_one_untouched() {
     assert_eq!(dialog(h, "uninstall", &["@OpenCode", "apply"]).0, 0);
     assert_eq!(fs::read_to_string(cfg).unwrap(), original);
     assert!(codex.is_file());
+}
+
+#[test]
+fn one_policy_can_cover_multiple_new_targets_without_sharing_memory() {
+    let d = home();
+    let h = d.path();
+    for dir in [".codex", ".config/opencode"] {
+        fs::create_dir_all(h.join(dir)).unwrap();
+    }
+    let output = setup(h, &["@Codex CLI|OpenCode", "@Read only", "d", "apply"]);
+    assert!(output.contains("config.toml"));
+    assert!(output.contains("opencode.jsonc"));
+    let codex = target_id(h, "Codex CLI");
+    let open = target_id(h, "OpenCode");
+    assert_ne!(codex, open);
+    for id in [&codex, &open] {
+        let mut c = client(h, id);
+        assert_eq!(c.call("remember", intent())["isError"], true);
+    }
+    assert!(!h.join(".config/opencode/skills/hexmem-remember").exists());
+}
+
+#[test]
+fn later_open_code_keys_are_not_made_invalid_by_removal() {
+    let d = home();
+    let h = d.path();
+    let dir = h.join(".config/opencode");
+    fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("opencode.json");
+    fs::write(&cfg, "{\"mcp\":{}}\n").unwrap();
+    setup(h, &["@OpenCode", "@Read only", "a"]);
+    let text = fs::read_to_string(&cfg).unwrap().replace(
+        "\n}}",
+        "\n,\"later\":{\"type\":\"local\",\"command\":[\"tool\"]}}}",
+    );
+    assert!(text.contains("later"));
+    fs::write(&cfg, &text).unwrap();
+    assert_ne!(dialog(h, "uninstall", &["@OpenCode"]).0, 0);
+    assert_eq!(fs::read_to_string(cfg).unwrap(), text);
 }

@@ -63,8 +63,43 @@ impl Owned {
             );
             out = out.replacen(&edit.text, &edit.restore, 1);
         }
+        // A caller may append keys inside our table or object. Removing a
+        // byte-identical fragment must not reparent them or break the syntax.
+        if digest(text) != self.hash {
+            match self.path.file_name().and_then(|f| f.to_str()) {
+                Some("config.toml") => codex::check_inverse(text, &out)?,
+                Some("config.yaml") => hermes::check_inverse(text, &out)?,
+                Some("opencode.json" | "opencode.jsonc" | "config.json") => {
+                    opencode::check_inverse(
+                        text,
+                        &out,
+                        self.inserts
+                            .iter()
+                            .any(|i| i.text.contains("\"hexmem_remember\"")),
+                    )?
+                }
+                _ => {}
+            }
+        }
         Ok(Some(out))
     }
+}
+
+/// Drop a now-empty container only if it did not exist in the prior document.
+fn remove_section(
+    doc: &mut serde_json::Value,
+    clean: &serde_json::Value,
+    section: &str,
+) -> Result<()> {
+    let map = doc
+        .get_mut(section)
+        .and_then(serde_json::Value::as_object_mut)
+        .context("managed server table changed")?;
+    ensure!(map.remove("hexmem").is_some(), "managed server moved");
+    if map.is_empty() && clean.get(section).is_none() {
+        doc.as_object_mut().context("invalid root")?.remove(section);
+    }
+    Ok(())
 }
 fn structural(c: char) -> bool {
     c.is_whitespace() || "[]{}:,".contains(c)

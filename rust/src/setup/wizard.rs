@@ -186,7 +186,7 @@ fn pick(
     }
 }
 
-pub(super) fn confirm(term: &mut impl Terminal) -> io::Result<Nav> {
+fn answer(term: &mut impl Terminal) -> io::Result<String> {
     let c = if term.plain() {
         term.line()?.to_ascii_lowercase()
     } else {
@@ -196,11 +196,37 @@ pub(super) fn confirm(term: &mut impl Terminal) -> io::Result<Nav> {
             _ => String::new(),
         }
     };
-    Ok(match c.as_str() {
+    Ok(c)
+}
+pub(super) fn review(term: &mut impl Terminal, summary: &str, details: &str) -> io::Result<Nav> {
+    let mut expanded = false;
+    loop {
+        let files = if expanded { details } else { "" };
+        let toggle = if expanded {
+            "Hide files"
+        } else {
+            "Show file changes"
+        };
+        term.draw(&format!(
+            "{summary}{files}\n  a Apply   d {toggle}   b Back   Esc Cancel"
+        ))?;
+        let c = answer(term)?;
+        if matches!(c.as_str(), "d" | "details") {
+            expanded = !expanded;
+            continue;
+        }
+        return Ok(decide(&c));
+    }
+}
+pub(super) fn confirm(term: &mut impl Terminal) -> io::Result<Nav> {
+    Ok(decide(&answer(term)?))
+}
+fn decide(c: &str) -> Nav {
+    match c {
         "apply" | "a" => Nav::Next,
         "back" | "b" => Nav::Back,
         _ => Nav::Cancel,
-    })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,7 +261,14 @@ pub(super) fn choose(
     'targets: loop {
         let labels: Vec<_> = rows
             .iter()
-            .map(|r| format!("{:<28} {}", r.label(), r.state.label()))
+            .map(|r| {
+                let label = r.label();
+                if rows.iter().filter(|other| other.label() == label).count() > 1 {
+                    format!("{label} · {} · {}", r.home.display(), r.state.label())
+                } else {
+                    format!("{:<28} {}", label, r.state.label())
+                }
+            })
             .collect();
         let title = if uninstall {
             "Disconnect which agents?  ·  Memory is kept"
@@ -244,6 +277,49 @@ pub(super) fn choose(
         };
         if pick(term, title, &labels, &mut state.selected, true)? != Nav::Next {
             return Ok(None);
+        }
+        if state.selected.len() > 1
+            && state
+                .selected
+                .iter()
+                .any(|&i| rows[i].client == Client::Cli)
+        {
+            state.selected.retain(|&i| rows[i].client != Client::Cli);
+        }
+        let group: Vec<_> = state
+            .selected
+            .iter()
+            .copied()
+            .filter(|&i| {
+                rows[i].client != Client::Cli
+                    && matches!(
+                        rows[i].state,
+                        State::Detected | State::Available | State::Missing
+                    )
+            })
+            .collect();
+        let mut common = None;
+        if group.len() > 1 && !uninstall {
+            let first = group[0];
+            let mut modes = rows[first].modes();
+            modes.retain(|mode| group.iter().all(|&i| rows[i].modes().contains(mode)));
+            let mut options: Vec<String> = modes.iter().map(|m| m.label().into()).collect();
+            options.push("Choose separately for each agent".into());
+            let mut idx = vec![
+                modes
+                    .iter()
+                    .position(|m| group.iter().all(|&i| state.modes[i] == *m))
+                    .unwrap_or(options.len() - 1),
+            ];
+            let title = format!(
+                "2 / 3   {} new connections · separate private memories\n Records are local plaintext. Retrieved text may reach your model provider.\n Automatic saves cover confirmed non-sensitive decisions only, never chats.",
+                group.len()
+            );
+            match pick(term, &title, &options, &mut idx, false)? {
+                Nav::Cancel => return Ok(None),
+                Nav::Back => continue 'targets,
+                Nav::Next => common = modes.get(idx[0]).copied(),
+            }
         }
         let mut result = Vec::new();
         for &i in &state.selected {
@@ -305,6 +381,14 @@ pub(super) fn choose(
             let operation = if matches!(operation, Operation::Install(_))
                 && target.client != Client::Cli
             {
+                if let Some(mode) = common.filter(|_| group.contains(&i)) {
+                    state.modes[i] = mode;
+                    result.push(Choice {
+                        target: target.clone(),
+                        operation: Operation::Install(mode),
+                    });
+                    continue;
+                }
                 let modes = target.modes();
                 let mut idx = vec![modes.iter().position(|m| *m == state.modes[i]).unwrap_or(0)];
                 let title = format!(
@@ -327,11 +411,6 @@ pub(super) fn choose(
                 target: target.clone(),
                 operation,
             });
-        }
-        if result.len() > 1 && result.iter().any(|c| c.target.client == Client::Cli) {
-            term.draw(" The CLI is included with every agent. Select CLI only by itself.")?;
-            state.selected.retain(|&i| rows[i].client != Client::Cli);
-            continue;
         }
         return Ok(Some(result));
     }

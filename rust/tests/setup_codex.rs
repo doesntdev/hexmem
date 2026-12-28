@@ -64,3 +64,48 @@ fn codex_effective_target() {
         "Keep this rule.\n"
     );
 }
+
+#[test]
+fn do_not_admit_writes_after_guidance_changes() {
+    let d = home();
+    let h = d.path();
+    let dir = h.join(".codex");
+    fs::create_dir(&dir).unwrap();
+    setup(h, &["@Codex CLI", "@Save when I ask", "a"]);
+    let id = target_id(h, "Codex CLI");
+    {
+        let mut c = client(h, &id);
+        c.rpc("tools/list", serde_json::json!({}));
+    }
+    setup(h, &["@Codex CLI", "@Finish setup", "a"]);
+    let mut c = client(h, &id);
+    let result = c.tool("remember", intent());
+    assert_eq!(result["reference"]["revision"], 1);
+    let cfg = dir.join("config.toml");
+    let text = fs::read_to_string(&cfg).unwrap();
+    fs::write(&cfg, text.replace("prompt", "auto")).unwrap();
+    let mut changed = intent();
+    changed["key"] = serde_json::json!("new");
+    assert_eq!(c.call("remember", changed)["isError"], true);
+    assert_eq!(
+        c.tool("search", serde_json::json!({"query":"CSV"}))["hits"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn user_keys_inside_our_table_are_never_reparented() {
+    let d = home();
+    let h = d.path();
+    let dir = h.join(".codex");
+    fs::create_dir(&dir).unwrap();
+    setup(h, &["@Codex CLI", "@Read only", "a"]);
+    let cfg = dir.join("config.toml");
+    let text = fs::read_to_string(&cfg).unwrap() + "startup_timeout_sec = 48\n";
+    fs::write(&cfg, &text).unwrap();
+    assert_ne!(dialog(h, "uninstall", &["@Codex CLI"]).0, 0);
+    assert_eq!(fs::read_to_string(cfg).unwrap(), text);
+}

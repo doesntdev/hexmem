@@ -243,44 +243,35 @@ pub fn client(home: &Path, id: &str) -> Wire {
     Wire::launch(cmd)
 }
 
-/// A host-owned fixture provisioned via the public embedded API. Not a production flag.
+/// Exercise the production permission and registration paths, not a fake receipt.
 pub async fn fixture_binding(home: &Path, writable: bool) -> String {
-    use hexmem::{Config, Engine, Rights};
-    let id = if writable { "a" } else { "b" }.repeat(64);
-    let base = data(home);
-    let root = base.join("stores").join(&id);
-    let mut dir = fs::DirBuilder::new();
-    dir.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        dir.mode(0o700);
+    let (label, dir) = if writable {
+        ("Codex CLI", ".codex")
+    } else {
+        ("Hermes / default", ".hermes")
+    };
+    fs::create_dir_all(home.join(dir)).unwrap();
+    let row = format!("@{label}");
+    let id = target_id(home, label);
+    setup(
+        home,
+        &[
+            &row,
+            if writable {
+                "@Save confirmed"
+            } else {
+                "@Read only"
+            },
+            "apply",
+        ],
+    );
+    if writable {
+        {
+            let mut c = client(home, &id);
+            c.rpc("tools/list", json!({}));
+        }
+        setup(home, &[&row, "@Finish setup", "apply"]);
     }
-    dir.create(&base).unwrap();
-    #[cfg(windows)]
-    restrict(home, false);
-    dir.create(base.join("bindings")).unwrap();
-    dir.create(&root).unwrap();
-    let e = Engine::open(Config::new(&root)).await.unwrap();
-    let a = e.principal("agent").unwrap();
-    e.set_grant(
-        &e.owner(),
-        &id,
-        &a,
-        if writable {
-            Rights::WRITE
-        } else {
-            Rights::READ
-        },
-    )
-    .await
-    .unwrap();
-    let b = json!({"id":id,"mode":if writable{"confirmed"}else{"read-only"},"enabled":writable,"generation":1});
-    fs::write(
-        base.join("bindings").join(format!("{id}.json")),
-        b.to_string(),
-    )
-    .unwrap();
     id
 }
 

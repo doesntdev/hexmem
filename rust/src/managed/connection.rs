@@ -240,6 +240,15 @@ impl Endpoint for Connection {
         {
             return mcp::outcome(Err(Error::RefreshRequired));
         }
+        // The other window may be in a different checkout from the owner.
+        if self.owner.get().is_none()
+            && matches!(name, "remember" | "revise")
+            && !crate::setup::writer_ready(&self.host, &self.binding)
+        {
+            return mcp::outcome(Err(Error::Invalid(
+                "check local overrides with hexmem doctor",
+            )));
+        }
         let result = match self.forward(name, args).await {
             Ok(v) => v,
             Err(e) => return mcp::outcome(Err(e)),

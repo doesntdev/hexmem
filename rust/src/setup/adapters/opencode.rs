@@ -217,3 +217,33 @@ impl Adapter for OpenCode {
         Ok(())
     }
 }
+
+pub(super) fn check_inverse(current: &str, clean: &str, permissions: bool) -> Result<()> {
+    let mut expected: Value = parse(current)?.into();
+    let after: Value = parse(clean)?.into();
+    super::remove_section(&mut expected, &after, "mcp")?;
+    if permissions {
+        let rules = expected
+            .get_mut("permissions")
+            .and_then(Value::as_array_mut)
+            .context("changed permissions")?;
+        for key in ["hexmem_remember", "hexmem_revise"] {
+            let idx = rules
+                .iter()
+                .position(|v| v["action"] == key)
+                .context("missing permission")?;
+            rules.remove(idx);
+        }
+        if rules.is_empty() && after.get("permissions").is_none() {
+            expected
+                .as_object_mut()
+                .context("invalid root")?
+                .remove("permissions");
+        }
+    }
+    ensure!(
+        expected == after,
+        "removing HexMem would affect unrelated OpenCode settings"
+    );
+    Ok(())
+}
