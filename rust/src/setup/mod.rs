@@ -1,6 +1,9 @@
 //! Unscoped management commands. Never open an engine during discovery.
 pub(crate) mod host;
 mod kit;
+pub(crate) mod runtime;
+pub(crate) mod transaction;
+use runtime::Runtime;
 mod wizard;
 use anyhow::Result;
 use clap::Parser;
@@ -61,10 +64,7 @@ pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
 }
 
 fn inventory(host: &Host) -> Result<Vec<Target>> {
-    Ok(vec![
-        Target::new(Client::Manual, host.data.clone()),
-        Target::new(Client::Cli, host.data.clone()),
-    ])
+    Ok(vec![Target::new(Client::Cli, host.data.clone())])
 }
 
 async fn run(opts: Setup) -> Result<ExitCode> {
@@ -93,20 +93,45 @@ async fn run(opts: Setup) -> Result<ExitCode> {
     }
     let mut term = Screen::new(opts.plain);
     let mut state = Choices::default();
+    if transaction::read_text(&host.data.join("pending.json"))?.is_some() {
+        term.draw("HexMem found an interrupted installation. Restore the unfinished change?\n a Restore   Any other key Cancel")?;
+        if wizard::confirm(&mut term)? != Nav::Next {
+            return Ok(ExitCode::from(130));
+        }
+        let lock = transaction::acquire(&host)?;
+        transaction::recover(&lock)?;
+        rows = inventory(&host)?;
+    }
+    let runtime = Runtime::preview(&std::env::current_exe()?, &host)?;
     while let Some(choices) = wizard::choose(&mut rows, &mut state, &mut term, false)? {
-        let mut view = String::from("\n HexMem  /  3 / 3   Review changes\n");
+        let mut view = format!(
+            "\n HexMem  /  3 / 3   Review changes\n\n  Runtime: {}\n  Version: {}\n",
+            runtime.path.display(),
+            env!("CARGO_PKG_VERSION")
+        );
         for row in &choices {
-            view.push_str(&format!(
-                "\n  {} · {:?}\n",
-                row.target.label(),
-                row.operation
-            ));
+            view.push_str(&format!("\n  {}\n", row.target.label()));
         }
-        view.push_str("\n  b Back   Esc Cancel");
+        view.push_str("\n  a Apply    b Back    Any other key Cancel");
         term.draw(&view)?;
-        if wizard::confirm(&mut term)? != Nav::Back {
-            break;
+        match wizard::confirm(&mut term)? {
+            Nav::Next => {}
+            Nav::Back => continue,
+            Nav::Cancel => break,
         }
+        term.finish();
+        let lock = transaction::acquire(&host)?;
+        anyhow::ensure!(
+            !host.data.join("pending.json").try_exists()?,
+            "unfinished change; rerun setup for recovery"
+        );
+        runtime.stage(&host)?;
+        println!(
+            "\n  Installed. Reopen: {} setup",
+            host.shown_command(&runtime.path)
+        );
+        drop(lock);
+        return Ok(ExitCode::SUCCESS);
     }
     println!("Cancelled · no changes.");
     Ok(ExitCode::from(130))
