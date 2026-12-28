@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HexMem v3 · Local-first memory for AI agents</title>
-  <meta name="description" content="Give your AI agent local memory across sessions. Recall a decision, recover the reason, and inspect the exact source with HexMem for Rust, CLI, and MCP.">
+  <meta name="description" content="Give AI agents local memory across chats. HexMem searches by meaning and keyword on your CPU, then shows the decision and the exact words behind it.">
   <meta name="theme-color" content="#0b0c0e">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <link rel="canonical" href="https://doesntdev.github.io/hexmem/">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="HexMem">
   <meta property="og:title" content="HexMem · Your agent remembers why.">
-  <meta property="og:description" content="A new chat shouldn’t cost you everything you’ve already explained. Give AI agents local memory with the original evidence attached.">
+  <meta property="og:description" content="Ask in different words. HexMem finds decisions across chats and brings back the original evidence. Semantic search runs on your CPU.">
   <meta property="og:url" content="https://doesntdev.github.io/hexmem/">
   <meta property="og:image" content="https://doesntdev.github.io/hexmem/cover.png">
   <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
   <meta property="og:image:alt" content="HexMem. Your agent remembers why. A white sculpted profile assembles from layers of glowing orange fragments.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="HexMem · Your agent remembers why.">
-  <meta name="twitter:description" content="AI memory that brings back a decision, the reason, and the exact words behind it. Local-first, with an MCP server and CLI.">
+  <meta name="twitter:description" content="Give AI agents local memory. Find past decisions by meaning and check the exact passage behind each recorded reason.">
   <meta name="twitter:image" content="https://doesntdev.github.io/hexmem/cover.png">
   <meta name="twitter:image:alt" content="A layered sculpted profile with a glowing orange core. HexMem: Your agent remembers why.">
   <script type="application/ld+json">
@@ -30,7 +30,7 @@
     "name": "HexMem",
     "url": "https://doesntdev.github.io/hexmem/",
     "image": "https://doesntdev.github.io/hexmem/cover.png",
-    "description": "Local-first memory for AI agents. Save decisions, recover recorded reasons, and inspect the source through MCP or the CLI.",
+    "description": "Local memory for AI agents with offline Blink-8M INT8 semantic search, keyword lookup and cited decisions through MCP or the CLI.",
     "programmingLanguage": "Rust",
     "version": "3.0.0-dev.2",
     "codeRepository": "https://github.com/doesntdev/hexmem",
@@ -194,6 +194,24 @@
     .guides { display: grid; justify-items: start; margin-top: 1.3rem; }
     .guides a { color: var(--signal); gap: .46rem; font-size: 1.1rem; font-weight: 600; min-height: 2.75rem; }
     .steps { min-width: 0; }
+    .steps details, .steps details:first-child { border-color: var(--line); }
+    .steps details { padding-bottom: .5rem; }
+    .steps details[open] { padding-bottom: 1.5rem; }
+    .steps details[open] .icon { transform: none; color: inherit; }
+    .steps summary { font-size: 1.18rem; font-weight: 600; }
+    .steps summary:after { content: '+'; color: var(--signal); }
+    .steps details[open] > summary:after { content: '−'; }
+    .steps details h3 { margin-top: 2rem; }
+    .steps a { color: var(--signal); text-decoration: underline; text-underline-offset: .25em; }
+    .steps .codebar { flex-wrap: wrap; column-gap: .75rem; }
+    .installer .methods { flex-wrap: wrap; }
+    .installer .copy { color: var(--signal); font-weight: 700; }
+    .installer .snippet pre { max-height: 13rem; overflow: auto; overflow-wrap: anywhere; scrollbar-color: var(--muted) transparent; }
+    .installer .snippet + p { font-size: .95rem; margin: .75rem 0 1rem; }
+    .installer ul { margin: 0 0 1.5rem; padding: 0; list-style: none; }
+    .installer li { line-height: 1.55; margin-bottom: 1rem; color: var(--quiet); }
+    .installer li code { overflow-wrap: anywhere; font-size: .8rem; }
+    .installer-panel + .installer-panel { margin-top: .5rem; }
     .steps h3 { font-size: clamp(1.55rem,2.2vw,2rem); letter-spacing: -.025em; margin-bottom: 1.1rem; }
     .steps > .snippet + h3 { margin-top: 2.6rem; }
     .steps p { color: var(--quiet); margin-bottom: 1rem; max-width: 36em; }
@@ -430,7 +448,7 @@
       <div class="hero shell">
         <div class="pitch">
           <h1>Your agent<br>remembers <em>why.</em></h1>
-          <p>A new chat shouldn’t cost you everything you’ve already explained. HexMem gives AI agents lasting memory, with the original evidence attached.</p>
+          <p>Ask in your own words. Even in a new chat, your AI agent can find a past decision and show you the passage behind it. Search runs on your CPU.</p>
           <div class="actions">
             <a class="start" href="#quickstart">Get HexMem <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
             <a class="watch" href="#demo"><svg class="icon" aria-hidden="true"><use href="#play"/></svg>Try the demo</a>
@@ -452,13 +470,13 @@
     <section class="shell demo" id="demo" aria-labelledby="demo-title">
       <div class="questions">
         <h2 id="demo-title">The chat ends.<br>The lesson stays.</h2>
-        <p class="requires-js">One session saved three sample decisions, then closed. Pick a question to replay what a new session retrieved from HexMem.</p>
+        <p class="requires-js">Pick a question to replay real results from three fictional notes. Keyword search missed “double billing.” Semantic search found the payment rule.</p>
         <div class="questions-list requires-js" role="group" aria-label="Choose a question">
-          <button type="button" aria-pressed="true" data-example="0">Can we retry a timed-out payment?<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+          <button type="button" aria-pressed="true" data-example="0">How do we avoid double billing?<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
           <button type="button" aria-pressed="false" data-example="1">Can we remove the CSV export?<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
           <button type="button" aria-pressed="false" data-example="2">Why do backups run at 03:00 UTC?<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
         </div>
-        <noscript><p>A sample checkout decision, recovered after restarting HexMem:</p><p>Can we retry a timed-out payment?</p></noscript>
+        <noscript><p>In this example, keyword search found nothing. Semantic search recovered the payment rule after a restart.</p><p>How do we avoid double billing?</p></noscript>
       </div>
       <article class="memo" aria-label="HexMem replay">
         <div class="memo-bar">
@@ -489,13 +507,13 @@
         </div>
         <span class="sr" role="status" id="change"></span>
       </article>
-      <a class="reproduce requires-js" id="replay" href="#quickstart">Run this example locally <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      <a class="reproduce requires-js" id="replay" href="#standalone">Run this example locally <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
     </section>
     <section id="how-it-works" class="explain" aria-labelledby="explain-title">
       <div class="shell anatomy">
         <div class="section-copy">
           <h2 id="explain-title">Start with the answer.<br>Follow the evidence.</h2>
-          <p>One question shouldn’t fill the context window. Your agent can fetch a single decision, then ask for the evidence it needs.</p>
+          <p>HexMem searches saved decisions, not entire conversations. The model helps find the right rule. The original note supplies the reason.</p>
         </div>
         <figure class="strata" data-layer="0" aria-hidden="true">
           <svg viewBox="0 0 570 555" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -565,7 +583,7 @@
         <div class="layers">
           <details name="layers" open>
             <summary>What did we decide?<svg class="icon" aria-hidden="true"><use href="#expand"/></svg></summary>
-            <p>Use a name or ID for a direct lookup. If all you have is a clue, search decisions by keyword or add a local embedding model for semantic search.</p>
+            <p>Look up an alias or ID, or search by keyword and meaning. The built-in English model, Blink-8M INT8, runs offline on your CPU. No GPU, API key or separate download needed.</p>
           </details>
           <details name="layers">
             <summary>Why did we choose it?<svg class="icon" aria-hidden="true"><use href="#expand"/></svg></summary>
@@ -580,15 +598,35 @@
     </section>
     <section id="quickstart" class="shell start-section" aria-labelledby="start-title">
       <div class="quick-title">
-        <h2 id="start-title">Give your agent<br>its first memory.</h2>
-        <p>Start with Git and a current stable Rust toolchain. No database server, cloud account, or embedding model required.</p>
-        <p class="version">v3.0.0-dev.2 is a development build. Use a trusted machine and non-sensitive data. Local records are stored as plaintext.</p>
+        <h2 id="start-title">Give your agents<br>their first memory.</h2>
+        <p>Choose Hermes, Codex CLI, OpenCode or Claude Code. For other local MCP clients, generate a read-only configuration to import.</p>
+        <p class="version">Each profile gets a separate local store. Saving is optional. Records are plaintext, and your agent may send excerpts to its model provider.</p>
         <div class="guides">
           <a href="https://github.com/doesntdev/hexmem/blob/main/rust/README.md">Read the v3 guide <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+          <a href="https://github.com/doesntdev/hexmem/blob/main/rust/README.md#upgrading-an-existing-v3-connection">Upgrade an existing v3 connection <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
           <a href="https://github.com/doesntdev/hexmem/blob/main/rust/README.md#native-hermes-tool-access-linux">Set up Hermes on Linux <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
         </div>
       </div>
       <div class="steps">
+        <!-- hexmem:release -->
+        <details data-source-fallback open>
+          <summary>Build the installer from source</summary>
+          <p>Start with Git, stable Rust and a C/C++ toolchain. The source build includes Blink, agent skills and instructions.</p>
+          <div class="snippet">
+            <div class="codebar">New checkout <button type="button" class="copy requires-js" data-copy="clone"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span><span class="sr"> clone commands</span></button></div>
+            <pre><code id="clone">git clone https://github.com/doesntdev/hexmem.git
+cd hexmem</code></pre>
+          </div>
+          <p>From the repository root, start the wizard:</p>
+          <div class="snippet">
+            <div class="codebar">Terminal <button type="button" class="copy requires-js" data-copy="build-setup"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span><span class="sr"> setup command</span></button></div>
+            <pre><code id="build-setup">cargo run --release --locked --manifest-path rust/Cargo.toml --bin hexmem -- setup</code></pre>
+          </div>
+          <p>Press Space to select agents and Enter to continue. Choose what each may save, then review the changes. Add <code>--plain</code> for numbered choices or <code>--dry-run</code> to preview without installing.</p>
+        </details>
+        <details id="standalone">
+        <summary>Try a separate CLI example</summary>
+        <p>Use a separate project to compare keyword and semantic search. These commands are for a POSIX shell.</p>
         <h3>Install from source</h3>
         <div class="snippet">
           <div class="codebar">Shell <button type="button" class="copy requires-js" data-copy="install"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span><span class="sr"> install commands</span></button></div>
@@ -596,7 +634,7 @@
   cargo install --locked --path hexmem/rust --bin hexmem</code></pre>
         </div>
         <h3>Create a private project</h3>
-        <p>Use a new directory. Run this once with Cargo’s bin directory on your <code>PATH</code>.</p>
+        <p>With Cargo’s bin directory on your <code>PATH</code>, run <code>hexmem model-info</code> to check the bundled model. Initialize the demo once. If <code>hexmem-demo</code> exists, choose a new path throughout.</p>
         <div class="snippet">
           <div class="codebar">Shell <button type="button" class="copy requires-js" data-copy="init"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span><span class="sr"> project setup</span></button></div>
           <pre><code id="init">root="$HOME/.local/share/hexmem-demo"
@@ -608,7 +646,7 @@ test ! -e "$root" &amp;&amp; hexmem --root "$root" --scope demo init</code></pre
           <button type="button" data-method="client" aria-pressed="false">With an MCP client</button>
         </div>
         <div id="shell">
-          <p><span id="try-intro">Save a decision, then ask why in a separate process.</span> Look at <code>matches[0].decision.reason</code>.</p>
+          <p><span id="try-intro">Save the payment rule. In a fresh store, the keyword search returns no hits.</span> Compare <code>search</code> with <code>contextualize</code>, then read <code>matches[0].decision.reason</code>.</p>
           <div class="snippet">
             <div class="codebar">Shell <button type="button" class="copy requires-js" data-copy="try"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span><span class="sr"> terminal example</span></button></div>
             <pre><code id="try">hm() {
@@ -617,14 +655,19 @@ test ! -e "$root" &amp;&amp; hexmem --root "$root" --scope demo init</code></pre
 }
 hm remember &lt;&lt;'JSON'
 {
-  "key": "exports-1",
-  "statement": "Keep the CSV export.",
-  "origin": "rollout.md",
-  "source": "Payroll imports the CSV every Friday.",
-  "quote": "Payroll imports the CSV every Friday."
+  "key": "payments-47",
+  "statement": "Check the payment status before retrying a timeout.",
+  "origin": "incident-47.md",
+  "source": "Checkout incident #47\nThe first request timed out at checkout.\nThe bank had already charged the card. Our retry charged it a second time.\nCheck the payment status before retrying a timeout.",
+  "quote": "The bank had already charged the card. Our retry charged it a second time.",
+  "aliases": [
+    "payment retries",
+    "timed-out payment"
+  ]
 }
 JSON
-echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
+echo '{"query":"How do we avoid double billing?"}' | hm search
+echo '{"query":"How do we avoid double billing?"}' | hm contextualize</code></pre>
           </div>
         </div>
         <div id="client">
@@ -645,6 +688,7 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
           </div>
           <p>Connecting adds tools, not automatic recording. Ask your agent: “Use HexMem to remember that we keep CSV exports because payroll imports them every Friday.” In a new chat, ask: “Check HexMem. Can we remove CSV?”</p>
         </div>
+        </details>
         <span role="status" id="copied" class="sr"></span>
       </div>
     </section>
@@ -657,11 +701,11 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
       <a href="#top">Back to top <svg class="icon up" aria-hidden="true"><use href="#arrow"/></svg></a>
     </div>
   </footer>
-  <!-- Fictional project notes. Values recorded over two distinct stdio MCP sessions on 3.0.0-dev.2. -->
+  <!-- Fictional notes. Recorded explain and inspect replies from HexMem v3 with Blink after reopening the store. -->
   <script type="application/json" id="records">
 [
   {
-    "query": "Can we retry a timed-out payment?",
+    "query": "How do we avoid double billing?",
     "remember": {
       "key": "payments-47",
       "statement": "Check the payment status before retrying a timeout.",
@@ -684,7 +728,7 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
           "digest": "95c14fe249b29992d163c1081bc5f605366f6e5050394120dc02fd1e1ebcc3d9",
           "source": {
             "address": {
-              "id": "41bd8976-2725-4c58-a798-0086371fe279",
+              "id": "06a34fc8-9276-45e9-9a17-2b0299b764e3",
               "scope": "checkout"
             },
             "revision": 1
@@ -696,11 +740,11 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
       "record": {
         "author": "local-agent",
         "basis": "asserted",
-        "effective_from": 1798385846300850,
-        "recorded_at": 1798385846300850,
+        "effective_from": 1798485377621543,
+        "recorded_at": 1798485377621543,
         "reference": {
           "address": {
-            "id": "41bd8976-2725-4c58-a798-0086371fe279",
+            "id": "06a34fc8-9276-45e9-9a17-2b0299b764e3",
             "scope": "checkout"
           },
           "revision": 1
@@ -736,7 +780,7 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
           "digest": "3b015ed0c880f802094d8c7a9a0d47da740976306ccee6acb22069f1582c4c55",
           "source": {
             "address": {
-              "id": "d1e6f6fd-179b-4af6-8a3f-31f9156bf518",
+              "id": "61ab5813-fbcd-4a4d-90ed-736a58367132",
               "scope": "checkout"
             },
             "revision": 1
@@ -748,11 +792,11 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
       "record": {
         "author": "local-agent",
         "basis": "asserted",
-        "effective_from": 1798385846304576,
-        "recorded_at": 1798385846304576,
+        "effective_from": 1798485377625645,
+        "recorded_at": 1798485377625645,
         "reference": {
           "address": {
-            "id": "d1e6f6fd-179b-4af6-8a3f-31f9156bf518",
+            "id": "61ab5813-fbcd-4a4d-90ed-736a58367132",
             "scope": "checkout"
           },
           "revision": 1
@@ -784,11 +828,11 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
       "record": {
         "author": "local-agent",
         "basis": "asserted",
-        "effective_from": 1798385846307585,
-        "recorded_at": 1798385846307585,
+        "effective_from": 1798485377628718,
+        "recorded_at": 1798485377628718,
         "reference": {
           "address": {
-            "id": "3fa69597-a896-4704-9a32-eabe0613c79f",
+            "id": "5ab47b56-85f6-473a-b2e1-48cad2723fe9",
             "scope": "checkout"
           },
           "revision": 1
@@ -923,24 +967,38 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
         return token;
       }));
     }
-    all('.snippet code').forEach(highlightCode);
+    all('.snippet code:not([data-installer-code])').forEach(highlightCode);
 
     // Reuse the recorded inputs verbatim. JSON here-docs are literal: the shell never expands source text.
     const exampleCode = get('try');
     const shellSetup = exampleCode.textContent.split('hm remember')[0];
     get('replay').addEventListener('click', () => {
+      get('standalone').open = true;
       const {remember, query} = responses[selected];
       method(methods[0]);
       get('try-intro').textContent = `Save the sample note, then replay “${query}” locally.`;
       exampleCode.textContent = shellSetup + [
         "hm remember <<'JSON'", JSON.stringify(remember, null, 2), 'JSON',
+        "hm search <<'JSON'", JSON.stringify({query}), 'JSON',
         "hm contextualize <<'JSON'", JSON.stringify({query}), 'JSON'
       ].join('\n');
       highlightCode(exampleCode);
     });
+    // Begin command controls
+    const terminals = all('[data-installer-tab]');
+    function selectTerminal(button) {
+      press(terminals, button);
+      terminals.forEach(tab => { get('platform-' + tab.dataset.installerTab).hidden = tab !== button; });
+    }
+    if (terminals.length) {
+      const hint = /^win/i.test(navigator.userAgentData?.platform || navigator.platform || '') ? 'windows' : 'posix';
+      terminals.forEach(tab => tab.addEventListener('click', () => selectTerminal(tab)));
+      selectTerminal(terminals.find(tab => tab.dataset.installerTab === hint) || terminals[0]);
+    }
     all('[data-copy]').forEach(button => {
       const code = get(button.dataset.copy);
       const label = button.querySelector('span');
+      const initial = label.textContent;
       let timer;
       button.addEventListener('click', async () => {
         clearTimeout(timer);
@@ -960,11 +1018,12 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
         }
         timer = setTimeout(() => {
           mark(button, 'copy');
-          label.textContent = 'Copy';
+          label.textContent = initial;
           get('copied').textContent = '';
         }, 2300);
       });
     });
+    // End command controls
     all('.requires-js').forEach(element => element.classList.remove('requires-js'));
   })();
 
