@@ -58,3 +58,21 @@ fn preview_without_init() {
     assert_eq!(run(home, &["setup", "--yes"]).status.code(), Some(2));
     assert_eq!(fs::read_dir(home).unwrap().count(), 0);
 }
+
+#[test]
+fn never_follow_relative_profile_overrides() {
+    let d = tempfile::tempdir().unwrap();
+    let h = d.path();
+    let result = Command::new(env!("CARGO_BIN_EXE_hexmem"))
+        .env_clear()
+        .current_dir(h)
+        .env("HOME", h)
+        .env("USERPROFILE", h)
+        .env("LOCALAPPDATA", h.join("Local"))
+        .env("CODEX_HOME", "../unexpected")
+        .args(["setup", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert_eq!(fs::read_dir(h).unwrap().count(), 0);
+}

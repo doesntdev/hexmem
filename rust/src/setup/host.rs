@@ -15,6 +15,14 @@ pub(crate) struct Host {
 }
 
 pub(super) fn absolute(p: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        if !matches!(p.components().next(),Some(Component::Prefix(prefix)) if matches!(prefix.kind(),Prefix::Disk(_)|Prefix::VerbatimDisk(_)))
+        {
+            return false;
+        }
+    }
     p.is_absolute()
         && !p
             .components()
@@ -47,6 +55,39 @@ impl Host {
             location("XDG_DATA_HOME", home.join(".local/share"))?.join("hexmem")
         };
         Ok(Self { home, data })
+    }
+    /// Clients may sanitize XDG_DATA_HOME before starting a local server. A
+    /// staged executable is tied to its own verified version directory. Never
+    /// search other accounts, fall through to a same-named store, or create one.
+    pub fn for_connection(id: &str) -> Result<Self> {
+        ensure!(crate::managed::valid_id(id), "invalid binding id");
+        let mut host = Self::discover()?;
+        let exe = env::current_exe()?;
+        if let Some(versions) = exe.parent().and_then(Path::parent)
+            && versions.file_name() == Some(OsStr::new("versions"))
+            && let Some(data) = versions.parent()
+            && data
+                .file_name()
+                .is_some_and(|name| name == "hexmem" || name == "HexMem")
+        {
+            ensure!(
+                data.starts_with(&host.home) || data == host.data,
+                "installer is outside the current account"
+            );
+            super::transaction::check_dir(data, true)?;
+            host.data = data.to_owned();
+            let path = super::receipt::path(&host, id);
+            let text =
+                super::transaction::read_text(&path)?.context("missing registration receipt")?;
+            let receipt = super::receipt::Receipt::parse(&text, &host, id)?;
+            ensure!(
+                receipt.active
+                    && same_file::is_same_file(&receipt.runtime, &exe)?
+                    && super::runtime::file_hash(&exe)? == receipt.digest,
+                "this registration does not match the installed version"
+            );
+        }
+        Ok(host)
     }
     pub fn shown_command(&self, path: &Path) -> String {
         let path = path.to_string_lossy();
@@ -201,5 +242,16 @@ impl Target {
                 vec![Mode::OnRequest, Mode::ReadOnly, Mode::Confirmed]
             }
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_drives_not_network_shares() {
+        assert!(absolute(Path::new(r"C:\Users\Demo\AppData\Local")));
+        assert!(!absolute(Path::new(r"\\server\share\config")));
+        assert!(!absolute(Path::new(r"\\?\UNC\server\share\config")));
     }
 }

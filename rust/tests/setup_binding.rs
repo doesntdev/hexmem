@@ -140,3 +140,25 @@ fn named_exports_are_private_and_leave_client_files_alone() {
         assert!(!h.join(name).exists());
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sanitized_client_can_reopen_the_exact_staged_runtime() {
+    let d = home();
+    let h = d.path();
+    let xdg = h.join("custom data");
+    let row = "@Other local MCP app";
+    // The installed executable can resolve its private root independently of PATH.
+    setup(h, &[row, "@Read only", "a"]);
+    let id = target_id(h, "Other local MCP app");
+    let config = fs::read(data(h).join("manual").join(&id).join("mcp.json")).unwrap();
+    let spec: Value = serde_json::from_slice(&config).unwrap();
+    let mut c = Command::new(spec["mcpServers"]["hexmem"]["command"].as_str().unwrap());
+    c.env_clear()
+        .envs(vars(h))
+        .env("XDG_DATA_HOME", &xdg)
+        .current_dir(h)
+        .args(["connect", "--binding", &id]);
+    assert!(Wire::launch(c).rpc("tools/list", json!({}))["tools"].is_array());
+    assert!(!xdg.exists());
+}

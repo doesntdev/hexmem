@@ -212,7 +212,7 @@ mod connection;
 use connection::Connection;
 pub(crate) use connection::online;
 pub(crate) async fn serve(id: &str) -> Result<()> {
-    let host = Host::discover()?;
+    let host = Host::for_connection(id)?;
     let binding = Binding::load(&host, id)?;
     let connection = Connection::attach(host, binding).await?;
     mcp::serve(&connection).await?;

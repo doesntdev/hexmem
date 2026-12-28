@@ -41,7 +41,7 @@ pub fn vars(home: &Path) -> Vec<(&'static str, PathBuf)> {
 pub fn home() -> tempfile::TempDir {
     let t = tempfile::Builder::new()
         .prefix("HexMem user Ω ")
-        .tempdir()
+        .tempdir_in(std::env::temp_dir().canonicalize().unwrap())
         .unwrap();
     fs::create_dir(t.path().join("bin")).unwrap();
     fs::create_dir(t.path().join("tmp")).unwrap();
