@@ -4,6 +4,8 @@ A connected server gives an agent tools. This kit tells it **when** to use them.
 
 ## Connect once
 
+**Guided path:** run `hexmem setup` with the v3 executable to select local clients, review their scopes and install the appropriate workflows together. See [guided setup](../README.md#guided-setup). The manual instructions below are an alternative; do not install a second copy on top of a managed connection.
+
 Use an existing, approved HexMem v3 MCP connection. If there isn't one, follow the [v3 connection guide](https://github.com/doesntdev/hexmem/blob/main/rust/README.md#attach-an-agent) or [Hermes on Linux](https://github.com/doesntdev/hexmem/blob/main/rust/README.md#native-hermes-tool-access-linux) first. The kit needs no API key, embedding model or background service. `cargo install` installs the executable, **not** client instructions or skills.
 
 Check the intended audience before connecting. A project folder does not isolate its data: sessions using the same profile and scope may see each other's records. Use separate host-provisioned stores for separate trust boundaries. Restrict operations in the client; instructions are not access control.

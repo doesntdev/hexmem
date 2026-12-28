@@ -16,6 +16,24 @@ In the [example project](https://doesntdev.github.io/hexmem/#demo), a new agent 
 
 The demo replays real v3 tool calls against fictional notes, written in one MCP process and retrieved in another. Try the backup question, too. The schedule is on file, but its reason is `unknown`.
 
+## Set up local agents
+
+The guided installer is part of the Rust executable. In this checkout, with stable Rust, start it from the repository root:
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml --bin hexmem -- setup
+```
+
+Select one or more clients with **Space**, continue with **Enter**, then review the files before applying. For numbered prompts add `--plain` after `setup`; for a read-only inventory add `--dry-run`. Existing registrations default to **Keep**. A profile-wide connection can see its own records across projects, not another selected agent’s store. Local records are plaintext; excerpts can reach the agent’s model provider.
+
+- **Hermes** — choose individual profiles. **Codex CLI** and **OpenCode** — configure only their user directories. The installer includes skills, references and a short operating rule.
+- **Claude Code** — approve the generated local plugin using the commands shown at the end. **Other local MCP app** — import the generated command and argument array manually. Neither route is labeled connected just because files exist.
+- **Saving** — choose read-only, save on request where supported, or automatic saving of confirmed non-sensitive decisions. New writers start read-only. Load the client’s tools, verify its controls and guidance, close its sessions, then return to **Finish setup**. No transcript collection.
+
+Use the printed executable path for `setup`, `doctor` and `uninstall`. The last disconnects selected managed clients and keeps stored memories. See the [installation guide](rust/README.md#guided-setup) for details.
+
+The [download page](https://doesntdev.github.io/hexmem/#quickstart) offers one-paste commands only for a [signed and qualified release](tools/install/RELEASE.md). A source checkout is not proof of a published binary. Use the source command above until the relevant download is available.
+
 ## Run v3 locally
 
 **`3.0.0-dev.2` is a development build for trusted hosts.** The Rust engine lives in [`rust/`](rust/). The TypeScript/PostgreSQL project at the repository root is [v2](README-v2.md), not a prerequisite or an upgrade path. Start with a new directory and non-sensitive data. Records are plaintext.

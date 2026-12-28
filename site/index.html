@@ -194,6 +194,24 @@
     .guides { display: grid; justify-items: start; margin-top: 1.3rem; }
     .guides a { color: var(--signal); gap: .46rem; font-size: 1.1rem; font-weight: 600; min-height: 2.75rem; }
     .steps { min-width: 0; }
+    .steps details, .steps details:first-child { border-color: var(--line); }
+    .steps details { padding-bottom: .5rem; }
+    .steps details[open] { padding-bottom: 1.5rem; }
+    .steps details[open] .icon { transform: none; color: inherit; }
+    .steps summary { font-size: 1.18rem; font-weight: 600; }
+    .steps summary:after { content: '+'; color: var(--signal); }
+    .steps details[open] > summary:after { content: '−'; }
+    .steps details h3 { margin-top: 2rem; }
+    .steps a { color: var(--signal); text-decoration: underline; text-underline-offset: .25em; }
+    .steps .codebar { flex-wrap: wrap; column-gap: .75rem; }
+    .installer .methods { flex-wrap: wrap; }
+    .installer .copy { color: var(--signal); font-weight: 700; }
+    .installer .snippet pre { max-height: 13rem; overflow: auto; overflow-wrap: anywhere; scrollbar-color: var(--muted) transparent; }
+    .installer .snippet + p { font-size: .95rem; margin: .75rem 0 1rem; }
+    .installer ul { margin: 0 0 1.5rem; padding: 0; list-style: none; }
+    .installer li { line-height: 1.55; margin-bottom: 1rem; color: var(--quiet); }
+    .installer li code { overflow-wrap: anywhere; font-size: .8rem; }
+    .installer-panel + .installer-panel { margin-top: .5rem; }
     .steps h3 { font-size: clamp(1.55rem,2.2vw,2rem); letter-spacing: -.025em; margin-bottom: 1.1rem; }
     .steps > .snippet + h3 { margin-top: 2.6rem; }
     .steps p { color: var(--quiet); margin-bottom: 1rem; max-width: 36em; }
@@ -580,15 +598,28 @@
     </section>
     <section id="quickstart" class="shell start-section" aria-labelledby="start-title">
       <div class="quick-title">
-        <h2 id="start-title">Give your agent<br>its first memory.</h2>
-        <p>Start with Git and a current stable Rust toolchain. No database server, cloud account, or embedding model required.</p>
-        <p class="version">v3.0.0-dev.2 is a development build. Use a trusted machine and non-sensitive data. Local records are stored as plaintext.</p>
+        <h2 id="start-title">Give your agents<br>their first memory.</h2>
+        <p>Choose Hermes, Codex CLI, OpenCode or Claude Code. Setup shows what will change before it connects your agents.</p>
+        <p class="version">Each profile gets private, local memory. Records are stored as plaintext. Automatic saving is optional.</p>
         <div class="guides">
           <a href="https://github.com/doesntdev/hexmem/blob/main/rust/README.md">Read the v3 guide <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
           <a href="https://github.com/doesntdev/hexmem/blob/main/rust/README.md#native-hermes-tool-access-linux">Set up Hermes on Linux <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
         </div>
       </div>
       <div class="steps">
+        <!-- hexmem:release -->
+        <details data-source-fallback open>
+          <summary>Build the installer from source</summary>
+          <p>With stable Rust installed, run this in the <a href="https://github.com/doesntdev/hexmem">HexMem checkout</a>. The wizard includes the agent skills and instructions.</p>
+          <div class="snippet">
+            <div class="codebar">Terminal <button type="button" class="copy requires-js" data-copy="build-setup"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span><span class="sr"> setup command</span></button></div>
+            <pre><code id="build-setup">cargo run --release --locked --manifest-path rust/Cargo.toml --bin hexmem -- setup</code></pre>
+          </div>
+          <p>Use Space to select agents and Enter to continue. Add <code>--plain</code> for numbered choices or <code>--dry-run</code> to inspect without installing.</p>
+        </details>
+        <details id="standalone">
+        <summary>Try a separate CLI example</summary>
+        <p>Prefer to configure it yourself? The following example uses a disposable project, not an agent’s private memory.</p>
         <h3>Install from source</h3>
         <div class="snippet">
           <div class="codebar">Shell <button type="button" class="copy requires-js" data-copy="install"><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span><span class="sr"> install commands</span></button></div>
@@ -645,6 +676,7 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
           </div>
           <p>Connecting adds tools, not automatic recording. Ask your agent: “Use HexMem to remember that we keep CSV exports because payroll imports them every Friday.” In a new chat, ask: “Check HexMem. Can we remove CSV?”</p>
         </div>
+        </details>
         <span role="status" id="copied" class="sr"></span>
       </div>
     </section>
@@ -923,12 +955,13 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
         return token;
       }));
     }
-    all('.snippet code').forEach(highlightCode);
+    all('.snippet code:not([data-installer-code])').forEach(highlightCode);
 
     // Reuse the recorded inputs verbatim. JSON here-docs are literal: the shell never expands source text.
     const exampleCode = get('try');
     const shellSetup = exampleCode.textContent.split('hm remember')[0];
     get('replay').addEventListener('click', () => {
+      get('standalone').open = true;
       const {remember, query} = responses[selected];
       method(methods[0]);
       get('try-intro').textContent = `Save the sample note, then replay “${query}” locally.`;
@@ -938,9 +971,21 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
       ].join('\n');
       highlightCode(exampleCode);
     });
+    // Begin command controls
+    const terminals = all('[data-installer-tab]');
+    function selectTerminal(button) {
+      press(terminals, button);
+      terminals.forEach(tab => { get('platform-' + tab.dataset.installerTab).hidden = tab !== button; });
+    }
+    if (terminals.length) {
+      const hint = /^win/i.test(navigator.userAgentData?.platform || navigator.platform || '') ? 'windows' : 'posix';
+      terminals.forEach(tab => tab.addEventListener('click', () => selectTerminal(tab)));
+      selectTerminal(terminals.find(tab => tab.dataset.installerTab === hint) || terminals[0]);
+    }
     all('[data-copy]').forEach(button => {
       const code = get(button.dataset.copy);
       const label = button.querySelector('span');
+      const initial = label.textContent;
       let timer;
       button.addEventListener('click', async () => {
         clearTimeout(timer);
@@ -960,11 +1005,12 @@ echo '{"query":"Why keep CSV?"}' | hm contextualize</code></pre>
         }
         timer = setTimeout(() => {
           mark(button, 'copy');
-          label.textContent = 'Copy';
+          label.textContent = initial;
           get('copied').textContent = '';
         }, 2300);
       });
     });
+    // End command controls
     all('.requires-js').forEach(element => element.classList.remove('requires-js'));
   })();
 

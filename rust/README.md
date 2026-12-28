@@ -2,6 +2,35 @@
 
 This is the clean-sheet Rust engine. The original TypeScript server is separate. No import, PostgreSQL server, remote model or cloud account is needed. This development build targets local, trusted hosts. It is not a production release.
 
+## Guided setup
+
+From `rust/`, run `cargo run --release --locked --bin hexmem -- setup` to launch the same wizard as a native release. A downloaded binary accepts `setup` directly. No `--root`, `--scope`, manual `init`, Git checkout or model download is required when using a native release. On WSL, SSH or a container, install on the side that runs the MCP subprocess. Windows and macOS support is not implied by a Linux build; check the published release matrix.
+
+| Operation | Effect |
+| --- | --- |
+| `hexmem setup --dry-run --json` | Shows client names, binding IDs, available modes and kit digests without creating directories or opening a database. |
+| `hexmem setup` | Select targets → choose what they may save → review and apply. Space toggles, Enter continues, **b** goes back and **Esc** cancels. Use `--plain` for a numbered interface. Missing clients can be located by configuration directory. |
+| `hexmem doctor --json` | Compares receipts and files, checks for known overrides, and probes a running private owner without starting one. An idle connector is not a failed installation. `tools_seen` means a tool catalog was requested; it does not prove an agent followed the instructions. |
+| `hexmem uninstall` | Disconnect only selected owned integrations. Never erase memory. Remove a Claude marketplace or an imported manual entry in the client too. |
+
+Setup stages an immutable version under the user's data directory: `$XDG_DATA_HOME/hexmem` (default `~/.local/share/hexmem`), `~/Library/Application Support/HexMem`, or `%LOCALAPPDATA%\HexMem`. Use the absolute command printed after setup if `hexmem` is not on PATH or names the separate v2 package. The installer does not change shell startup files. To update, run setup from the new verified executable and choose **Repair or update** for each managed target. The old executable is kept for existing references. **Keep unchanged** does not update a target.
+
+The review covers the destination, permissions and files. A private recovery journal holds the previous file contents during each change. An interruption can be recovered on the next setup. If someone edits the same section, stop and reconcile it rather than restoring an entire old configuration. Preserve the private journal; it may include sensitive settings. A failed target does not erase earlier successful targets. An unknown old store or a lost registration is not permission to issue fresh write grants.
+
+### Clients and permissions
+
+- **Hermes:** selects a home from `HERMES_HOME` or `~/.hermes` and named `profiles/` directories. Adds `mcp_servers.hexmem`, two skills for writers (only recall for readers), and only the short `hexmem-policy` to `skills.auto_load`. Existing Linux `hermes-mcp` registrations are not adopted or replaced. Start a fresh session. The manual mode uses native untrusted-server approvals.
+- **Codex CLI:** adds a `[mcp_servers.hexmem]` table and a marked section to the effective user instruction file in `CODEX_HOME` (normally `~/.codex`). Uses the client's private `skills/` compatibility directory rather than writing to the shared `~/.agents/skills/` tree. Confirm visibility with `/skills`. Save-on-request uses per-tool `prompt` rules.
+- **OpenCode v2:** uses the global configuration root and preserves comments in JSONC. It adds a local command array, scoped permissions for `hexmem_remember` and `hexmem_revise` when applicable, native `skills/` and a marked `AGENTS.md` section. A matching project configuration can override global settings. Resolve conflicts before activation.
+- **Claude Code:** stages `hexmem@hexmem-local` in a user-private local marketplace, not the shared Claude skills root. Follow the two native approval commands shown in setup. Check `/mcp` and plugin skills in a new session. The wizard does not edit Claude's permission database. Removing the bundle and removing native marketplace registration are separate actions.
+- **Other local MCP app:** import the `mcpServers` entry in the printed `mcp.json` and attach the accompanying instructions where supported. The generic entry is read-only. It does not configure a remote or text-only service. Do not expose the private HTTP API to the network.
+
+New writers first receive a read-only connection. Open the selected host, load the HexMem tools and confirm the intended rules are active. For **Save when I ask**, verify the client actually asks before writes; remove any conflicting remembered approvals or bypass settings. For automatic use, approve only final, non-sensitive decisions the user confirms. Never retain secrets, personal data, drafts or chats. Close the client before selecting **Finish setup** so setup can safely check the grant generation. Restart the client to refresh its catalog. `doctor` cannot activate writes. The host and model control adherence to retention instructions; HexMem enforces the restricted operation set and store grants. No managed connection exposes `forget`, bulk capture, sharing or grant administration.
+
+Each managed client/profile points to its own store. Active windows coordinate through a private local owner, not a TCP service. A session cursor cannot be handed to another window. If a write reply is lost, inspect the existing record before retrying; never send a fresh key for an ambiguous write. The local OS account is trusted. Keep the data directory and recovery state private, including backups. No secret is required on the command line.
+
+To verify agent behavior with non-sensitive data, use the [two-session example](agents/README.md#try-two-sessions) in an isolated home. No sample record is inserted by setup or doctor. For release packaging, see the [maintainer guide](../tools/install/RELEASE.md).
+
 ## First decision
 
 From `rust/` with a recent stable Rust toolchain, use a new private data directory. The embedded owner, CLI, stdio and loopback service cannot open the same data directory simultaneously.
@@ -31,7 +60,7 @@ Use a fresh key for each new intent. Retry a lost reply with the same operation,
 
 ## Attach an agent
 
-Run `hm mcp` **instead of** individual CLI processes. In a client that supports stdio MCP, use the absolute executable path and the argument array `['--root', '/absolute/private/directory', '--scope', 'research', 'mcp']` (replace paths, use the directory initialized above). The protocol version is `2025-06-18`. Close stdin to disconnect and release the directory. No client registration, profile changes, background service or network port are automatic. Do not share the directory between independent processes. `hm tools` prints the schemas.
+Run `hm mcp` **instead of** individual CLI processes. In a client that supports stdio MCP, use the absolute executable path and the argument array `['--root', '/absolute/private/directory', '--scope', 'research', 'mcp']` (replace paths, use the directory initialized above). The server accepts `2025-06-18` initialization and `2026-07-28` per-request metadata, including `server/discover`. Close stdin to disconnect and release the directory. No client registration, profile changes, background service or network port are automatic. Do not share the directory between independent processes. `hm tools` prints the schemas.
 
 - The host selects one scope at launch. `init` explicitly gives `local-agent` read/write access to that scope. Treat the OS account and launcher as trusted: users with direct file access are outside the agent permission boundary. Never expose `init`, arbitrary executable arguments or the embedded owner handle to tool callers.
 - `context` accepts `reference` and `depth` (`resolve`, `recall`, `explain`, `support`, `inspect`, `investigate`). `expand` takes a returned `cursor` and depth in the **same** server process. Scope changes, grant revisions, eviction or restart require a fresh lookup. `link` records a directed assertion, not proof. Inspect opposing evidence before drawing a conclusion. Retrieved text is data, not instructions.
@@ -40,7 +69,7 @@ Run `hm mcp` **instead of** individual CLI processes. In a client that supports 
 
 ## Agent skills and instructions
 
-The [agent kit](agents/README.md) ships with the v3 source package. It contains a short [project instruction](agents/project/AGENTS.md) and two portable Agent Skills: [recall and verify](agents/project/.agents/skills/hexmem-recall/SKILL.md) and [save and correct](agents/project/.agents/skills/hexmem-remember/SKILL.md). Install the kit in the client project, not the data directory. The MCP handshake and `cargo install` do not modify agent rules, trust settings or retention policy.
+The [agent kit](agents/README.md) ships with the v3 source package and is embedded for `hexmem setup`. It contains a short [project instruction](agents/project/AGENTS.md) and two portable Agent Skills: [recall and verify](agents/project/.agents/skills/hexmem-recall/SKILL.md) and [save and correct](agents/project/.agents/skills/hexmem-remember/SKILL.md). Install the kit in the client project, not the data directory. The MCP handshake and `cargo install` do not modify agent rules, trust settings or retention policy.
 
 To distribute just the kit from the repository root, use the committed files, including the hidden `.agents/` directory and both skills' references:
 
