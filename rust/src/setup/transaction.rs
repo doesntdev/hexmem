@@ -130,7 +130,7 @@ pub(super) fn sync_dir(dir: &Path) -> Result<()> {
 
 /// The current contents are compared again after preparing the replacement. Avoid
 /// clobbering a file created since review, even for other concurrent installers.
-fn replace(path: &Path, before: Option<&str>, after: Option<&str>) -> Result<()> {
+pub(crate) fn replace(path: &Path, before: Option<&str>, after: Option<&str>) -> Result<()> {
     let dir = path.parent().context("missing parent directory")?;
     directory(dir, false)?;
     let mut prepared = None;

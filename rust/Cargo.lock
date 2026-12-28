@@ -998,6 +998,7 @@ dependencies = [
  "miniz_oxide",
  "portable-pty",
  "rustix 1.1.7",
+ "same-file",
  "schemars",
  "serde",
  "serde_json",

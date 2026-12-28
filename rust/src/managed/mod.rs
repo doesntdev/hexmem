@@ -174,21 +174,22 @@ impl Local {
         self.session.invoke(name, args).await
     }
 }
-impl Endpoint for Local {
-    fn tools(&self) -> Value {
-        self.binding.catalog()
-    }
-    fn instructions(&self) -> Option<&'static str> {
-        Some(self.binding.guidance())
-    }
-    async fn invoke(&self, name: &str, args: Value) -> Value {
-        self.call(name, args).await
-    }
-}
+
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix as transport;
+#[cfg(windows)]
+pub(crate) mod windows;
+#[cfg(windows)]
+use windows as transport;
+
+mod connection;
+use connection::Connection;
 pub(crate) async fn serve(id: &str) -> Result<()> {
     let host = Host::discover()?;
     let binding = Binding::load(&host, id)?;
-    let local = Local::open(host, binding).await?;
-    mcp::serve(&local).await?;
+    let connection = Connection::attach(host, binding).await?;
+    mcp::serve(&connection).await?;
     Ok(())
 }
