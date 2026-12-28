@@ -32,5 +32,10 @@ same-file = "1.0.6"
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
 
+[target."cfg(windows)".dependencies]
+interprocess = { version = "2.4.11", features = ["tokio"] }
+widestring = "1"
+windows-permissions = "0.2.4"
+
 [dev-dependencies]
 portable-pty = "0.9.0"

@@ -256,6 +256,9 @@ pub async fn fixture_binding(home: &Path, writable: bool) -> String {
         use std::os::unix::fs::DirBuilderExt;
         dir.mode(0o700);
     }
+    dir.create(&base).unwrap();
+    #[cfg(windows)]
+    restrict(home, false);
     dir.create(base.join("bindings")).unwrap();
     dir.create(&root).unwrap();
     let e = Engine::open(Config::new(&root)).await.unwrap();
@@ -279,4 +282,29 @@ pub async fn fixture_binding(home: &Path, writable: bool) -> String {
     )
     .unwrap();
     id
+}
+
+#[cfg(windows)]
+pub fn restrict(home: &Path, public: bool) {
+    use windows_permissions::{
+        constants::{SeObjectType::SE_FILE_OBJECT, SecurityInformation as Info},
+        utilities::current_process_sid,
+        wrappers::*,
+    };
+    let sid = current_process_sid().unwrap();
+    let extra = if public { "(A;OICI;GR;;;WD)" } else { "" };
+    let sd = ConvertStringSecurityDescriptorToSecurityDescriptor(&format!(
+        "D:P(A;OICI;FA;;;{sid}){extra}"
+    ))
+    .unwrap();
+    SetNamedSecurityInfo(
+        &data(home),
+        SE_FILE_OBJECT,
+        Info::Dacl | Info::ProtectedDacl,
+        None,
+        None,
+        sd.dacl(),
+        None,
+    )
+    .unwrap();
 }

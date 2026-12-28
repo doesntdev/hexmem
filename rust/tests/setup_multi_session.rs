@@ -77,3 +77,37 @@ async fn simultaneous_clients_can_attach() {
         assert_eq!(b.tool("remember", intent())["reference"], r["reference"]);
     });
 }
+
+#[cfg(windows)]
+#[tokio::test]
+async fn local_account_only() {
+    let d = home();
+    let h = d.path();
+    let id = fixture_binding(h, true).await;
+    let mut one = client(h, &id);
+    let mut two = client(h, &id);
+    assert_eq!(one.tool("remember", intent())["reference"]["revision"], 1);
+    assert_eq!(
+        two.tool("search", json!({"query":"CSV"}))["hits"][0]["revision"],
+        1
+    );
+    let address = data(h).join("stores").join(&id).join("client-owner.json");
+    let mut info: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&address).unwrap()).unwrap();
+    info["name"] = json!(r"\\other\pipe\not-local");
+    std::fs::write(address, info.to_string()).unwrap();
+    assert!(
+        !command(h)
+            .args(["connect", "--binding", &id])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let open = home();
+    std::fs::create_dir_all(data(open.path())).unwrap();
+    support::restrict(open.path(), true);
+    let (code, _) = dialog(open.path(), "setup", &["@Install CLI only", "apply"]);
+    assert_ne!(code, 0);
+    assert!(!data(open.path()).join("stores").exists());
+}
