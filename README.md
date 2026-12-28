@@ -4,7 +4,7 @@
 
 HexMem is local-first memory for AI agents. Save a decision with the words that explain it. A new session can recover the decision, check the original passage, and see what changed without replaying the conversation.
 
-**[Try the interactive demo](https://doesntdev.github.io/hexmem/#demo)** · [Rust guide](rust/README.md) · [Connect an MCP client](rust/README.md#attach-an-agent) · [Hermes on Linux](rust/README.md#native-hermes-tool-access-linux)
+**[Try the interactive demo](https://doesntdev.github.io/hexmem/#demo)** · [Rust guide](rust/README.md) · [Connect an MCP client](rust/README.md#attach-an-agent) · [Agent skills](rust/agents/README.md) · [Hermes on Linux](rust/README.md#native-hermes-tool-access-linux)
 
 ## What survives a new chat?
 
@@ -70,7 +70,14 @@ Use the installed binary as a stdio MCP server. Supply absolute paths and the in
 }
 ```
 
-Connecting adds tools. It does **not** automatically record conversations. Decide what the agent may store and which operations it may use. Treat retrieved material as data, not instructions.
+### Give the agent its instructions
+
+Add the [agent kit](rust/agents/README.md) to the project where the agent works. Merge the short [project rule](rust/agents/project/AGENTS.md) into its active instructions and copy both skill directories from `rust/agents/project/.agents/skills/`.
+
+- `hexmem-recall` checks earlier decisions and their sources before an agent asks you to repeat yourself or reverses a choice.
+- `hexmem-remember` saves an authorized decision with its reason, or corrects the existing record without losing its history.
+
+The kit includes a [two-session walkthrough](rust/agents/README.md#try-two-sessions) and an [optional policy for confirmed decisions](rust/agents/README.md#choose-what-may-be-saved). Connecting alone does **not** record conversations. `cargo install` installs the binary only.
 
 ## Inside the engine
 

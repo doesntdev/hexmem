@@ -38,6 +38,17 @@ Run `hm mcp` **instead of** individual CLI processes. In a client that supports 
 - Search uses distinct statement and alias terms. Queries allow 32 terms, with 256 postings per term and 32 results. `partial` means candidates, edges or history may be missing. A graph result without a contradiction is not a verification.
 - Use disposable or non-sensitive data until your retention and inference policies are configured. Local records and snapshots are plaintext. Protect both with OS permissions and an encrypted volume where required. No microsecond or terabyte-scale behavior is claimed.
 
+## Agent skills and instructions
+
+The [agent kit](agents/README.md) ships with the v3 source package. It contains a short [project instruction](agents/project/AGENTS.md) and two portable Agent Skills: [recall and verify](agents/project/.agents/skills/hexmem-recall/SKILL.md) and [save and correct](agents/project/.agents/skills/hexmem-remember/SKILL.md). Install the kit in the client project, not the data directory. The MCP handshake and `cargo install` do not modify agent rules, trust settings or retention policy.
+
+To distribute just the kit from the repository root, use the committed files, including the hidden `.agents/` directory and both skills' references:
+
+```sh
+git archive --format=zip --prefix=hexmem-agents/ --add-file=LICENSE \
+  --output=hexmem-agents.zip HEAD:rust/agents
+```
+
 ## Verification
 
 The integration targets use disposable directories. `cargo test --locked --test agent_restart` exercises stdio discovery, write, shutdown, new-client search, exact evidence, scope denial, correction and historical CLI readback. `cargo test --locked --workspace` includes the embedded storage, replay, temporal and graph cases. Keep runtime acceptance separate from formatting and dependency resolution.
