@@ -1,6 +1,7 @@
 //! Unscoped management commands. Never open an engine during discovery.
 pub(crate) mod host;
 mod kit;
+mod manage;
 pub(crate) mod runtime;
 pub(crate) mod transaction;
 use runtime::Runtime;
@@ -33,6 +34,21 @@ struct Setup {
 }
 
 pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
+    if args.get(1)?.to_str()? == "connect" {
+        if args.len() != 4 || args[2] != "--binding" {
+            eprintln!("Usage: hexmem connect --binding ID");
+            return Some(ExitCode::from(2));
+        }
+        return Some(
+            match crate::managed::serve(args[3].to_str().unwrap_or_default()).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("hexmem: {e:#}");
+                    ExitCode::FAILURE
+                }
+            },
+        );
+    }
     if args.get(1)?.to_str()? != "setup" {
         return None;
     }
@@ -64,7 +80,10 @@ pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
 }
 
 fn inventory(host: &Host) -> Result<Vec<Target>> {
-    Ok(vec![Target::new(Client::Cli, host.data.clone())])
+    Ok(vec![
+        Target::new(Client::Manual, host.data.clone()),
+        Target::new(Client::Cli, host.data.clone()),
+    ])
 }
 
 async fn run(opts: Setup) -> Result<ExitCode> {
@@ -109,8 +128,12 @@ async fn run(opts: Setup) -> Result<ExitCode> {
             runtime.path.display(),
             env!("CARGO_PKG_VERSION")
         );
-        for row in &choices {
-            view.push_str(&format!("\n  {}\n", row.target.label()));
+        let plans = choices
+            .iter()
+            .map(|c| manage::plan(c, &runtime, &host))
+            .collect::<Result<Vec<_>>>()?;
+        for plan in &plans {
+            plan.describe(&mut view);
         }
         view.push_str("\n  a Apply    b Back    Any other key Cancel");
         term.draw(&view)?;
@@ -126,12 +149,25 @@ async fn run(opts: Setup) -> Result<ExitCode> {
             "unfinished change; rerun setup for recovery"
         );
         runtime.stage(&host)?;
-        println!(
-            "\n  Installed. Reopen: {} setup",
-            host.shown_command(&runtime.path)
-        );
-        drop(lock);
-        return Ok(ExitCode::SUCCESS);
+        let mut ok = true;
+        for plan in plans {
+            match plan.apply(&lock, &host).await {
+                Ok(()) => println!("  {}: {}", plan.title, plan.next),
+                Err(e) => {
+                    ok = false;
+                    eprintln!("  {}: {e:#}", plan.title);
+                    if host.data.join("pending.json").try_exists()? {
+                        break;
+                    }
+                }
+            }
+        }
+        println!("\n  Reopen: {} setup", host.shown_command(&runtime.path));
+        return Ok(if ok {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
     }
     println!("Cancelled · no changes.");
     Ok(ExitCode::from(130))

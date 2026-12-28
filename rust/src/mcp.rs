@@ -18,6 +18,12 @@ fn failure(id: &Value, code: i64, message: &str) -> Value {
 }
 /// Keep protocol state per stdio stream. Only tool calls can be delegated to a profile owner.
 pub(crate) trait Endpoint {
+    fn tools(&self) -> Value {
+        catalog()
+    }
+    fn instructions(&self) -> Option<&'static str> {
+        None
+    }
     async fn invoke(&self, name: &str, args: Value) -> Value;
 }
 pub(crate) fn outcome(result: Result<Value>) -> Value {
@@ -57,12 +63,16 @@ async fn handle(session: &impl Endpoint, phase: &mut Phase, v: Value) -> Option<
                 return Some(failure(id, -32602, "Invalid initialize parameters"));
             }
             *phase = Phase::Negotiating;
-            json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"hexmem","version":env!("CARGO_PKG_VERSION")}})
+            let mut reply = json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"hexmem","version":env!("CARGO_PKG_VERSION")}});
+            if let Some(text) = session.instructions() {
+                reply["instructions"] = json!(text);
+            }
+            reply
         }
         _ if *phase != Phase::Ready => {
             return Some(failure(id, -32600, "Initialize the session first"));
         }
-        "tools/list" => catalog(),
+        "tools/list" => session.tools(),
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return Some(failure(id, -32602, "Missing tool name"));

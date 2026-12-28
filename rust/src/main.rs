@@ -3,6 +3,7 @@ mod cli;
 #[cfg(target_os = "linux")]
 mod hermes;
 mod http;
+mod managed;
 mod mcp;
 mod setup;
 mod tools;
