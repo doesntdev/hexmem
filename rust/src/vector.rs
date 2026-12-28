@@ -1,5 +1,6 @@
 //! A published vector has immutable bytes, a scoped manifest entry and a live head.
-//! The embedded HNSW is only a candidate generator; it never grants access.
+//! The candidate index never grants access.
+use crate::history::LIVE;
 use crate::sql::Connection;
 use crate::{
     Actor, Claim, Embedding, Engine, Error, Outcome, Ref, Result, Rights, Space, history,
@@ -75,8 +76,12 @@ pub(crate) async fn coverage(db: &Connection, scope: &str) -> Result<Coverage> {
     }
     let mut rows = db
         .query(
-            "SELECT 1 FROM projection_gaps p JOIN live_heads h
-        ON p.scope=h.scope AND p.id=h.id AND p.revision=h.revision WHERE p.scope=? LIMIT 1",
+            format!(
+                "SELECT 1 FROM projection_gaps AS p INDEXED BY sqlite_autoindex_projection_gaps_1
+                     CROSS JOIN heads AS h INDEXED BY sqlite_autoindex_heads_1
+                       ON p.scope=h.scope AND p.id=h.id AND p.revision=h.revision
+                     WHERE p.scope=? AND {LIVE} LIMIT 1"
+            ),
             [scope],
         )
         .await?;
@@ -232,6 +237,9 @@ impl Engine {
             c.reference().key(),
         )
         .await?;
+        // This changes membership without changing the decision revision.
+        // Fence already running scorers even if the commit reply is lost.
+        self.segments.changed(c.reference());
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         self.progress.send_replace(());
         Ok(())

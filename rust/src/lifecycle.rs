@@ -132,6 +132,7 @@ impl Engine {
             crate::vector::missing(&tx, r).await?;
         }
         lexical::bump(&tx, scope).await?;
+        self.segments.changed(r);
         self.invalidate(scope);
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         if missing {

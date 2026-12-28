@@ -138,6 +138,7 @@ impl Engine {
             .await?;
             r
         };
+        self.segments.changed(&reference);
         self.invalidate(scope);
         tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
         self.events.send_replace(());

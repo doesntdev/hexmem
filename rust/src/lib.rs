@@ -39,7 +39,7 @@ pub use reason_index::Project;
 mod adapter;
 mod archive;
 mod segments;
-pub use adapter::{CandidateIndex, IndexFactory, VecStoreIndex};
+pub use adapter::{CandidateIndex, FlatIndex, IndexFactory, VecStoreIndex};
 mod passages;
 pub mod sql;
 pub use passages::Lead;

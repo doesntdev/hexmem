@@ -11,7 +11,7 @@ impl Config {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
-            index: std::sync::Arc::new(crate::VecStoreIndex),
+            index: std::sync::Arc::new(crate::FlatIndex),
             sql: std::sync::Arc::new(crate::sql::Turso),
         }
     }

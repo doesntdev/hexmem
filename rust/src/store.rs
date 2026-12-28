@@ -182,16 +182,12 @@ impl Engine {
         let db = self.connect().await?;
         self.authorize(&db, actor, &address.scope, Rights::READ)
             .await?;
-        let r = history::resolve(&db, address, when).await?;
+        let (r, expiry) = match when {
+            AsOf::Current => history::current(&db, address).await?,
+            AsOf::At { .. } => (history::resolve(&db, address, when).await?, None),
+        };
         let record = history::record(&db, &r).await?;
         if matches!(when, AsOf::Current) {
-            let expiry = one(
-                &db,
-                "SELECT expire_at FROM heads WHERE scope=? AND id=?",
-                (address.scope.as_str(), address.id.as_str()),
-            )
-            .await?
-            .get::<Option<i64>>(0)?;
             self.warm(actor, &record, expiry)?;
         }
         Ok(record)
@@ -251,6 +247,7 @@ impl Engine {
         match result {
             Ok(reference) => {
                 crate::passages::index(&tx, &reference, &cmd.source).await?;
+                self.segments.changed(&reference);
                 tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
                 self.events.send_replace(());
                 self.progress.send_replace(());

@@ -1,22 +1,25 @@
-//! Bounded vector working set. SQL selects a generation and current revision keys;
-//! the adapter sees numeric slots and normalized vectors, never scopes or source text.
-use crate::sql::Connection;
+//! Keyset pages bound memory, not recall. Each window sees only normalized
+//! vectors and numeric slots. Candidate adapters never decide eligibility.
+mod pool;
+pub(crate) use pool::Pool;
+
+use crate::sql::{Connection, Value};
 use crate::{
-    Actor, Address, Coverage, Engine, Error, Generation, Hit, Ref, Result, Rights, SemanticPage,
-    vector,
+    Actor, Address, CandidateIndex, Coverage, Engine, Error, Generation, Hit, IndexFactory, Ref,
+    Result, Rights, SemanticPage, history, vector,
 };
-use crate::{CandidateIndex, IndexFactory};
 use std::{
-    collections::VecDeque,
+    collections::BTreeSet,
     path::Path,
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{Arc, atomic::Ordering},
 };
 
 const ROWS: usize = 128;
-const WINDOWS: usize = 4;
-const RESIDENT: usize = 4;
+const MAX_PAGE_ROWS: usize = 16_384;
+const PAGE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Deterministic angular sketch. It routes, never determines the final rank.
+/// Retain the on-disk angular sketch for readers of the projection format.
+/// It must never decide which vectors are eligible for scoring.
 pub(crate) fn bucket(values: &[f32]) -> i64 {
     let mut sums = [0f64; 8];
     for (i, &v) in values.iter().enumerate() {
@@ -34,168 +37,352 @@ pub(crate) fn bucket(values: &[f32]) -> i64 {
     sums.into_iter().fold(0, |n, v| n * 2 + i64::from(v > 0.))
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 struct Entry {
     reference: Ref,
     blob: String,
     digest: String,
     sealed: bool,
 }
-#[derive(Clone, PartialEq, Eq)]
 struct Manifest {
     entries: Vec<Entry>,
-    limited: bool,
+    after: Option<String>,
+    expires: Option<i64>,
 }
-async fn members(db: &Connection, g: &Generation, query: &[f32]) -> Result<Manifest> {
-    let mut entries = Vec::new();
-    let cap = ROWS * WINDOWS;
-    // Probe only a bounded number of indexed keys to choose the small-corpus path.
-    let large = db
-        .query(
-            "SELECT 1 FROM vector_records WHERE scope=? AND generation=? LIMIT 1 OFFSET ?",
-            (g.scope.as_str(), g.id.as_str(), cap as i64),
-        )
-        .await?
-        .next()
-        .await?
-        .is_some();
-    let code = bucket(query);
-    let probes: Vec<Option<i64>> = if large {
-        std::iter::once(Some(code))
-            .chain((0..8).map(|i| Some(code ^ (1 << i))))
-            .collect()
-    } else {
-        vec![None]
+
+fn capacity(g: &Generation) -> usize {
+    MAX_PAGE_ROWS.min(PAGE_BYTES / (g.space.dimensions * size_of::<f32>()))
+}
+
+enum Selection<'a> {
+    After(&'a str),
+    Changed(&'a BTreeSet<String>),
+}
+
+/// Read one page by primary key, or recheck a bounded set of changed ids.
+/// A single time bound across pages avoids a moving cutoff. Check it again
+/// at delivery: an expiry needs no transaction to change membership.
+async fn members(
+    db: &Connection,
+    g: &Generation,
+    selection: Selection<'_>,
+    at: i64,
+) -> Result<Manifest> {
+    let capacity = capacity(g);
+    let mut args = Vec::<Value>::new();
+    let (cte, sources, predicate) = match selection {
+        Selection::After(_) => (String::new(), "", "v.id>?"),
+        Selection::Changed(ids) => {
+            let slots = std::iter::repeat_n("(?)", ids.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            args.extend(ids.iter().map(|id| Value::from(id.as_str())));
+            (
+                format!("WITH changed(id) AS (VALUES {slots})"),
+                "changed AS c CROSS JOIN",
+                "v.id=c.id",
+            )
+        }
     };
-    for probe in probes {
-        let bound = (cap - entries.len()) as i64;
-        if bound == 0 {
+    args.push(g.scope.as_str().into());
+    args.push(g.id.as_str().into());
+    if let Selection::After(id) = selection {
+        args.push(id.into());
+    }
+    args.push(at.into());
+    args.push(((capacity + 1) as i64).into());
+    let mut rows = db
+        .query(
+            format!(
+                "{cte} SELECT v.id,v.revision,v.blob_id,v.digest,v.sealed,h.expire_at
+         FROM {sources} vector_records AS v INDEXED BY sqlite_autoindex_vector_records_1
+         CROSS JOIN heads AS h INDEXED BY sqlite_autoindex_heads_1
+           ON h.scope=v.scope AND h.id=v.id AND h.revision=v.revision
+         WHERE v.scope=? AND v.generation=? AND {predicate}
+           AND (h.expire_at IS NULL OR h.expire_at>?)
+         ORDER BY v.id LIMIT ?"
+            ),
+            args,
+        )
+        .await?;
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut next = None;
+    let mut expires = None;
+    while let Some(row) = rows.next().await? {
+        if entries.len() == capacity {
+            next = entries.last().map(|e| e.reference.address.id.clone());
             break;
         }
-        let sql="SELECT v.id,v.revision,v.blob_id,v.digest,v.sealed FROM vector_records v JOIN live_heads h
-            ON v.scope=h.scope AND v.id=h.id AND v.revision=h.revision WHERE v.scope=? AND v.generation=?";
-        let mut rows = if let Some(key) = probe {
-            db.query(
-                format!("{sql} AND v.bucket=? ORDER BY v.sealed,v.id LIMIT ?"),
-                (g.scope.as_str(), g.id.as_str(), key, bound),
-            )
-            .await?
-        } else {
-            db.query(
-                format!("{sql} ORDER BY v.sealed,v.bucket,v.id LIMIT ?"),
-                (g.scope.as_str(), g.id.as_str(), bound),
-            )
-            .await?
-        };
-        while let Some(row) = rows.next().await? {
-            let reference = Ref {
+        if let Some(end) = row.get::<Option<i64>>(5)? {
+            expires = Some(end.min(expires.unwrap_or(end)));
+        }
+        entries.push(Entry {
+            reference: Ref {
                 address: Address {
                     scope: g.scope.clone(),
                     id: row.get(0)?,
                 },
                 revision: row.get(1)?,
-            };
-            entries.push(Entry {
-                reference,
-                blob: row.get(2)?,
-                digest: row.get(3)?,
-                sealed: row.get::<i64>(4)? != 0,
-            });
-        }
+            },
+            blob: row.get(2)?,
+            digest: row.get(3)?,
+            sealed: row.get::<i64>(4)? != 0,
+        });
     }
-    entries.sort_by_key(|e| e.sealed);
     Ok(Manifest {
         entries,
-        limited: large,
+        after: next,
+        expires,
     })
 }
 
-struct Loaded {
-    generation: String,
+struct Window {
     items: Vec<Entry>,
     index: Box<dyn CandidateIndex>,
 }
+struct Loaded {
+    windows: Vec<Arc<Window>>,
+    after: Option<String>,
+    expires: Option<i64>,
+    len: usize,
+    built: usize,
+}
+
+struct Reuse {
+    page: Arc<Loaded>,
+    changed: BTreeSet<String>,
+}
+
+// Never patch a prefix with a continuation: adding or removing a row can
+// change the page boundary. The caller has re-read all changed ids, so an
+// absent replacement means an expired, superseded or not-yet-indexed row.
+impl Reuse {
+    fn merge(self, m: &mut Manifest) -> Vec<Arc<Window>> {
+        let mut retained = Vec::with_capacity(self.page.windows.len());
+        if let Some(end) = self.page.expires {
+            m.expires = Some(end.min(m.expires.unwrap_or(end)));
+        }
+        for window in &self.page.windows {
+            let current = |entry: &Entry| !self.changed.contains(&entry.reference.address.id);
+            if window.items.len() == ROWS && window.items.iter().all(current) {
+                retained.push(window.clone());
+            } else {
+                // Repack partial tails too, so repeated edits cannot fragment
+                // an index into one tiny window per newly published row.
+                m.entries
+                    .extend(window.items.iter().filter(|e| current(e)).cloned());
+            }
+        }
+        retained
+    }
+}
+
+// Only a failed read can trigger file repair, never a faulty adapter.
+struct Failure {
+    error: Error,
+    damaged: Option<Box<Entry>>,
+}
+impl From<Error> for Failure {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            damaged: None,
+        }
+    }
+}
+
 impl Loaded {
     fn build(
         factory: &dyn IndexFactory,
         g: &Generation,
         root: &Path,
-        items: &[Entry],
-    ) -> Result<Self> {
-        let vectors = items
-            .iter()
-            .map(|item| vector::read(root, &item.blob, &item.digest, &g.space))
-            .collect::<Result<Vec<_>>>()?;
+        mut manifest: Manifest,
+        reuse: Option<Reuse>,
+    ) -> std::result::Result<Self, Failure> {
+        let mut windows = reuse
+            .map(|prior| prior.merge(&mut manifest))
+            .unwrap_or_default();
+        let kept = windows.len();
+        let len = kept * ROWS + manifest.entries.len();
+        if len > capacity(g) {
+            return Err(Error::Integrity.into());
+        }
+        // The keyset cursor is already fixed. Keep ids ordered within each
+        // layer so a tie at the local limit agrees with the global tie break.
+        manifest.entries.sort_unstable_by(|a, b| {
+            a.sealed
+                .cmp(&b.sealed)
+                .then_with(|| a.reference.address.id.cmp(&b.reference.address.id))
+        });
+        let mut entries = manifest.entries.into_iter();
+        while let Some(first) = entries.as_slice().first() {
+            let width = entries.as_slice()[..ROWS.min(entries.len())]
+                .partition_point(|e| e.sealed == first.sealed);
+            let mut vectors = Vec::with_capacity(width);
+            let mut items = Vec::with_capacity(width);
+            for item in entries.by_ref().take(width) {
+                match vector::read(root, &item.blob, &item.digest, &g.space) {
+                    Ok(row) => vectors.push(row),
+                    Err(error) => {
+                        return Err(Failure {
+                            error,
+                            damaged: Some(Box::new(item)),
+                        });
+                    }
+                }
+                items.push(item);
+            }
+            windows.push(Arc::new(Window {
+                items,
+                index: factory.build(vectors)?,
+            }));
+        }
         Ok(Self {
-            generation: g.id.clone(),
-            items: items.to_vec(),
-            index: factory.build(vectors)?,
+            built: windows.len() - kept,
+            windows,
+            after: manifest.after,
+            expires: manifest.expires,
+            len,
         })
     }
-    fn candidates(&self, query: &[f32], limit: usize, out: &mut Vec<Hit>) -> Result<()> {
-        let bound = limit.min(self.items.len());
-        let results = self.index.search(query, bound)?;
-        if results.len() > bound {
-            return Err(Error::Integrity);
-        }
-        let mut seen = [false; ROWS];
-        for (i, score) in results {
-            let reference = self.items.get(i).ok_or(Error::Integrity)?.reference.clone();
-            if !(-1.0..=1.0).contains(&score) || std::mem::replace(&mut seen[i], true) {
+
+    fn candidates(&self, query: &[f32], limit: usize) -> Result<(Vec<Hit>, bool)> {
+        let mut ranked = Vec::with_capacity(self.windows.len() * limit);
+        let mut partial = false;
+        for window in &self.windows {
+            let items = &window.items;
+            let bound = limit.min(items.len());
+            let results = window.index.search(query, bound)?;
+            if results.len() > bound {
                 return Err(Error::Integrity);
             }
-            out.push(Hit { reference, score });
+            partial |= results.len() < bound;
+            let mut seen = [false; ROWS];
+            for (slot, score) in results {
+                let entry = items.get(slot).ok_or(Error::Integrity)?;
+                if !(-1.0..=1.0).contains(&score) || std::mem::replace(&mut seen[slot], true) {
+                    return Err(Error::Integrity);
+                }
+                ranked.push((&entry.reference, score));
+            }
         }
-        Ok(())
+        let compare = |a: &(&Ref, f32), b: &(&Ref, f32)| {
+            b.1.total_cmp(&a.1)
+                .then_with(|| a.0.address.id.cmp(&b.0.address.id))
+        };
+        if ranked.len() > limit {
+            ranked.select_nth_unstable_by(limit, compare);
+            ranked.truncate(limit);
+        }
+        let hits = ranked
+            .into_iter()
+            .map(|(r, score)| Hit {
+                reference: r.clone(),
+                score,
+            })
+            .collect();
+        Ok((hits, partial))
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Pool {
-    active: Mutex<VecDeque<Arc<Loaded>>>,
-    // Bound concurrent detached CPU work as well as cached partitions.
-    runner: tokio::sync::Mutex<()>,
+enum Page {
+    Warm(Arc<Loaded>),
+    Cold(Manifest, Option<Reuse>),
 }
-impl Pool {
-    pub(crate) fn reset(&self) {
-        self.active
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear()
-    }
-    fn plan(&self, g: &Generation, m: &Manifest) -> Result<Vec<Window>> {
-        let active = self.active.lock().map_err(|_| Error::Integrity)?;
-        Ok(m.entries
-            .chunk_by(|a, b| a.sealed == b.sealed)
-            .flat_map(|group| group.chunks(ROWS))
-            .map(|entries| {
-                match active
-                    .iter()
-                    .find(|seg| seg.generation == g.id && seg.items == entries)
-                {
-                    Some(seg) => Window::Ready(Arc::clone(seg)),
-                    None => Window::Cold(entries.to_vec()),
-                }
-            })
-            .collect())
-    }
-    fn retain(&self, loaded: Vec<Arc<Loaded>>) -> Result<()> {
-        let mut active = self.active.lock().map_err(|_| Error::Integrity)?;
-        for seg in loaded {
-            if active.len() >= RESIDENT {
-                active.pop_front();
-            }
-            active.push_back(seg);
-        }
-        Ok(())
+
+struct Scored {
+    block: Arc<Loaded>,
+    hits: Vec<Hit>,
+    partial: bool,
+}
+
+impl Page {
+    fn score(
+        self,
+        factory: &dyn IndexFactory,
+        g: &Generation,
+        root: &Path,
+        query: &[f32],
+        limit: usize,
+    ) -> std::result::Result<Scored, Failure> {
+        let block = match self {
+            Self::Warm(block) => block,
+            Self::Cold(m, prior) => Arc::new(Loaded::build(factory, g, root, m, prior)?),
+        };
+        let (hits, partial) = block.candidates(query, limit)?;
+        Ok(Scored {
+            block,
+            hits,
+            partial,
+        })
     }
 }
-enum Window {
-    Ready(Arc<Loaded>),
-    Cold(Vec<Entry>),
+
+/// Check just the returned keys in addition to the complete snapshot fence.
+/// The generation and revision must agree in both the manifest and live heads.
+async fn eligible(db: &Connection, g: &Generation, hits: &[Hit]) -> Result<bool> {
+    if hits.is_empty() {
+        return Ok(true);
+    }
+    let slots = std::iter::repeat_n("(?,?)", hits.len())
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut args = Vec::with_capacity(hits.len() * 2 + 2);
+    for hit in hits {
+        args.push(Value::from(hit.reference.address.id.as_str()));
+        args.push(hit.reference.revision.into());
+    }
+    args.push(g.scope.as_str().into());
+    args.push(g.id.as_str().into());
+    let live = history::LIVE;
+    let row = crate::store::one(
+        db,
+        &format!(
+            "WITH wanted(id,rev) AS (VALUES {slots})
+         SELECT count(*) FROM wanted AS w
+         CROSS JOIN vector_records AS v INDEXED BY sqlite_autoindex_vector_records_1
+           ON v.id=w.id AND v.revision=w.rev
+         CROSS JOIN heads AS h INDEXED BY sqlite_autoindex_heads_1
+           ON h.scope=v.scope AND h.id=v.id AND h.revision=v.revision
+         WHERE v.scope=? AND v.generation=? AND {live}"
+        ),
+        args,
+    )
+    .await?;
+    Ok(row.get::<i64>(0)? == hits.len() as i64)
 }
 
 impl Engine {
+    async fn repair(&self, db: Connection, g: &Generation, entry: &Entry) -> Result<()> {
+        if vector::read(&self.root, &entry.blob, &entry.digest, &g.space).is_ok() {
+            return Ok(());
+        }
+        let tx = db.transaction().await?;
+        let (scope, id, rev) = entry.reference.key();
+        let removed = tx
+            .execute(
+                "DELETE FROM vector_records WHERE scope=? AND generation=? AND id=?
+             AND revision=? AND blob_id=? AND digest=?",
+                (
+                    scope,
+                    g.id.as_str(),
+                    id,
+                    rev,
+                    entry.blob.as_str(),
+                    entry.digest.as_str(),
+                ),
+            )
+            .await?;
+        if removed != 1 {
+            return Err(Error::RefreshRequired);
+        }
+        vector::missing(&tx, &entry.reference).await?;
+        self.segments.invalidate(scope);
+        tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
+        self.events.send_replace(());
+        Ok(())
+    }
+
     pub(crate) async fn search_partitions(
         &self,
         a: &Actor,
@@ -203,98 +390,109 @@ impl Engine {
         query: Vec<f32>,
         limit: usize,
     ) -> Result<SemanticPage> {
-        let _worker = self.segments.runner.lock().await;
-        let (manifest, policy, windows) = {
+        let mut permit = self.segments.runner.clone().lock_owned().await;
+        let (policy, snapshot, at, mut page) = {
             let _guard = self.gate.lock().await;
             let db = self.connect().await?;
             let policy = self.authorize(&db, a, &g.scope, Rights::READ).await?;
             if vector::generation(&db, &g.scope, "active").await?.as_ref() != Some(&g) {
                 return Err(Error::RefreshRequired);
             }
-            let m = members(&db, &g, &query).await?;
-            let windows = self.segments.plan(&g, &m)?;
-            (m, policy, windows)
+            let at = history::now()? / 1_000_000;
+            let (snapshot, reuse) = self.segments.snapshot(&g, at)?;
+            let page = match reuse {
+                Some(old) if old.changed.is_empty() => Page::Warm(old.page),
+                Some(old) => Page::Cold(
+                    members(&db, &g, Selection::Changed(&old.changed), at).await?,
+                    Some(old),
+                ),
+                None => Page::Cold(members(&db, &g, Selection::After(""), at).await?, None),
+            };
+            (policy, snapshot, at, page)
         };
-        let root = self.root.clone();
-        let build_gen = g.clone();
-        let factory = Arc::clone(&self.index);
-        let q = query.clone();
-        let result = tokio::task::spawn_blocking(move || -> Result<_> {
-            let mut hits = vec![];
-            let mut loaded = vec![];
-            for window in windows {
-                match window {
-                    Window::Ready(segment) => segment.candidates(&q, limit, &mut hits)?,
-                    Window::Cold(entries) => {
-                        let seg = Arc::new(Loaded::build(
-                            factory.as_ref(),
-                            &build_gen,
-                            &root,
-                            &entries,
-                        )?);
-                        seg.candidates(&q, limit, &mut hits)?;
-                        loaded.push(seg);
-                    }
-                }
+        let mut first_page = true;
+        let mut hits = Vec::new();
+        let mut partial = false;
+        let mut expires = None;
+        let query: Arc<[f32]> = query.into();
+        loop {
+            let root = self.root.clone();
+            let factory = self.index.clone();
+            let q = query.clone();
+            let lease = snapshot.clone();
+            let cold = matches!(page, Page::Cold(..));
+            // A cancelled caller must not release the CPU admission permit while
+            // its blocking builder is still using a full page of memory.
+            let (hold, result) = tokio::task::spawn_blocking(move || {
+                let result = page.score(factory.as_ref(), &lease, &root, &q, limit);
+                (permit, result)
+            })
+            .await
+            .map_err(|_| Error::Unavailable)?;
+            permit = hold;
+            let _guard = self.gate.lock().await;
+            let db = self.connect().await?;
+            if self.authorize(&db, a, &g.scope, Rights::READ).await? != policy
+                || vector::generation(&db, &g.scope, "active").await?.as_ref() != Some(&g)
+            {
+                return Err(Error::RefreshRequired);
             }
-            hits.sort_by(|x, y| {
+            let Scored {
+                block,
+                hits: best,
+                partial: clipped,
+            } = match result {
+                Ok(success) => success,
+                Err(failure) => {
+                    self.segments.accept(&snapshot, None, at)?;
+                    if let Some(entry) = failure.damaged {
+                        self.repair(db, &g, &entry).await?;
+                    }
+                    return Err(failure.error);
+                }
+            };
+            if cold {
+                self.reads
+                    .segments
+                    .fetch_add(block.built as u64, Ordering::Relaxed);
+            }
+            if let Some(end) = block.expires {
+                expires = Some(end.min(expires.unwrap_or(end)));
+            }
+            let now = history::now()? / 1_000_000;
+            if now < at || expires.is_some_and(|end| now >= end) {
+                self.segments.invalidate(&g.scope);
+                return Err(Error::RefreshRequired);
+            }
+            self.segments
+                .accept(&snapshot, (first_page && cold).then_some(&block), at)?;
+            first_page = false;
+            partial |= clipped;
+            hits.extend(best);
+            hits.sort_unstable_by(|x, y| {
                 y.score
                     .total_cmp(&x.score)
-                    .then(x.reference.address.id.cmp(&y.reference.address.id))
+                    .then_with(|| x.reference.address.id.cmp(&y.reference.address.id))
             });
             hits.truncate(limit);
-            Ok((hits, loaded))
-        })
-        .await
-        .map_err(|_| Error::Unavailable)?;
-        let _guard = self.gate.lock().await;
-        let db = self.connect().await?;
-        if self.authorize(&db, a, &g.scope, Rights::READ).await? != policy
-            || vector::generation(&db, &g.scope, "active").await?.as_ref() != Some(&g)
-            || members(&db, &g, &query).await? != manifest
-        {
-            return Err(Error::RefreshRequired);
-        }
-        let (hits, loaded) = match result {
-            Ok(result) => result,
-            Err(err) => {
-                // A faulty candidate adapter is not evidence of lost files. Confirm each
-                // damaged blob against the still-current manifest before scheduling repair.
-                let tx = db.transaction().await?;
-                let mut changed = false;
-                for entry in &manifest.entries {
-                    if vector::read(&self.root, &entry.blob, &entry.digest, &g.space).is_ok() {
-                        continue;
-                    }
-                    tx.execute(
-                        "DELETE FROM vector_records WHERE scope=? AND generation=? AND blob_id=?",
-                        (g.scope.as_str(), g.id.as_str(), entry.blob.as_str()),
-                    )
-                    .await?;
-                    vector::missing(&tx, &entry.reference).await?;
-                    changed = true;
-                }
-                tx.commit().await.map_err(|_| Error::OutcomeUnknown)?;
-                if changed {
-                    self.segments.reset();
-                    self.events.send_replace(());
-                }
-                return Err(err);
+            if let Some(after) = &block.after {
+                page = Page::Cold(members(&db, &g, Selection::After(after), at).await?, None);
+                continue;
             }
-        };
-        self.reads
-            .segments
-            .fetch_add(loaded.len() as u64, Ordering::Relaxed);
-        self.segments.retain(loaded)?;
-        let coverage = if manifest.limited {
-            Coverage::Partial
-        } else {
-            vector::coverage(&db, &g.scope).await?
-        };
-        Ok(SemanticPage {
-            generation: g,
-            hits,
-            coverage,
-        })
+            let coverage = if partial {
+                Coverage::Partial
+            } else {
+                vector::coverage(&db, &g.scope).await?
+            };
+            if !eligible(&db, &g, &hits).await? {
+                self.segments.invalidate(&g.scope);
+                return Err(Error::RefreshRequired);
+            }
+            return Ok(SemanticPage {
+                generation: g,
+                hits,
+                coverage,
+            });
+        }
     }
 }
