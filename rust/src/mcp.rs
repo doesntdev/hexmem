@@ -7,6 +7,54 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 pub const MAX_FRAME: u64 = 20 * 1024 * 1024;
 const VERSION: &str = "2025-06-18";
+const MODERN: &str = "2026-07-28";
+const PROTOCOL: &str = "io.modelcontextprotocol/protocolVersion";
+const CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+const CLIENT: &str = "io.modelcontextprotocol/clientInfo";
+const SERVER: &str = "io.modelcontextprotocol/serverInfo";
+
+fn server_info() -> Value {
+    json!({"name":"hexmem","version":env!("CARGO_PKG_VERSION")})
+}
+
+/// Modern requests each stand on their own. Client metadata is not an identity
+/// authority, nor does a successful discovery upgrade the rest of a stream.
+fn modern(
+    id: &Value,
+    method: &str,
+    params: &Value,
+    phase: &Phase,
+) -> std::result::Result<bool, Value> {
+    let meta = &params["_meta"];
+    let attempted = [PROTOCOL, CAPABILITIES, CLIENT]
+        .iter()
+        .any(|key| meta.get(*key).is_some());
+    if !attempted
+        && method != "server/discover"
+        && (method == "initialize" || method == "ping" || *phase != Phase::New)
+    {
+        if params.get("_meta").is_some() && !meta.is_object() {
+            return Err(failure(id, -32602, "Invalid request metadata"));
+        }
+        return Ok(false);
+    }
+    let Some(version) = meta[PROTOCOL].as_str() else {
+        return Err(failure(id, -32602, "Missing protocol version"));
+    };
+    if version != MODERN {
+        let mut error = failure(id, -32022, "Unsupported protocol version");
+        error["error"]["data"] = json!({"supported":[MODERN,VERSION],"requested":version});
+        return Err(error);
+    }
+    if !meta[CAPABILITIES].is_object()
+        || meta
+            .get(CLIENT)
+            .is_some_and(|v| !v["name"].is_string() || !v["version"].is_string())
+    {
+        return Err(failure(id, -32602, "Invalid client metadata"));
+    }
+    Ok(true)
+}
 #[derive(PartialEq)]
 enum Phase {
     New,
@@ -53,9 +101,21 @@ async fn handle(session: &impl Endpoint, phase: &mut Phase, v: Value) -> Option<
         return Some(failure(&Value::Null, -32600, "Invalid request id"));
     }
     let params = &v["params"];
-    let result = match method {
+    let modern = match modern(id, method, params, phase) {
+        Ok(b) => b,
+        Err(e) => return Some(e),
+    };
+    let mut result = match method {
+        "server/discover" if modern => {
+            let mut reply =
+                json!({"supportedVersions":[MODERN,VERSION],"capabilities":{"tools":{}}});
+            if let Some(text) = session.instructions() {
+                reply["instructions"] = json!(text);
+            }
+            reply
+        }
         "ping" => json!({}),
-        "initialize" if *phase == Phase::New => {
+        "initialize" if !modern && *phase == Phase::New => {
             if !params["protocolVersion"].is_string()
                 || !params["capabilities"].is_object()
                 || !params["clientInfo"].is_object()
@@ -63,13 +123,13 @@ async fn handle(session: &impl Endpoint, phase: &mut Phase, v: Value) -> Option<
                 return Some(failure(id, -32602, "Invalid initialize parameters"));
             }
             *phase = Phase::Negotiating;
-            let mut reply = json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"hexmem","version":env!("CARGO_PKG_VERSION")}});
+            let mut reply = json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},"serverInfo":server_info()});
             if let Some(text) = session.instructions() {
                 reply["instructions"] = json!(text);
             }
             reply
         }
-        _ if *phase != Phase::Ready => {
+        _ if !modern && *phase != Phase::Ready => {
             return Some(failure(id, -32600, "Initialize the session first"));
         }
         "tools/list" => session.tools(),
@@ -85,6 +145,10 @@ async fn handle(session: &impl Endpoint, phase: &mut Phase, v: Value) -> Option<
         }
         _ => return Some(failure(id, -32601, "Method not found")),
     };
+    if modern {
+        result["resultType"] = json!("complete");
+        result["_meta"][SERVER] = server_info();
+    }
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
 
