@@ -36,6 +36,14 @@ struct Setup {
 }
 
 pub async fn dispatch(args: &[OsString]) -> Option<ExitCode> {
+    if args.get(1)?.to_str()? == "model-info" {
+        if args.len() != 2 {
+            eprintln!("Usage: hexmem model-info");
+            return Some(ExitCode::from(2));
+        }
+        print!("{}", crate::blink::NOTICE);
+        return Some(ExitCode::SUCCESS);
+    }
     if args.get(1)?.to_str()? == "connect" {
         if args.len() != 4 || args[2] != "--binding" {
             eprintln!("Usage: hexmem connect --binding ID");
@@ -139,7 +147,7 @@ async fn run(opts: Setup, doctor: bool, uninstall: bool) -> Result<ExitCode> {
             let targets:Vec<_>=rows.iter().map(|t|serde_json::json!({"name":t.label(),"id":t.id(),"status":t.state,"modes":t.modes()})).collect();
             println!(
                 "{}",
-                serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"kit":kit::digests(),"targets":targets})
+                serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"kit":kit::digests(),"embedding":crate::blink::descriptor(),"targets":targets})
             );
         } else {
             println!("HexMem {} · no changes", env!("CARGO_PKG_VERSION"));
@@ -185,7 +193,10 @@ async fn run(opts: Setup, doctor: bool, uninstall: bool) -> Result<ExitCode> {
             }
         }
         if plans.iter().any(|p| p.stage) {
-            view.push_str(&format!("\n  Runtime: {}\n", runtime.path.display()));
+            view.push_str(&format!(
+                "\n  Runtime: {}\n  Search: keywords + offline Blink-8M INT8\n",
+                runtime.path.display()
+            ));
         }
         let mut details = String::new();
         for p in &plans {

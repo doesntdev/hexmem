@@ -1,0 +1,4 @@
+# Retain the pinned upstream bytes, including the original JSON line endings.
+config.json -text whitespace=cr-at-eol
+tokenizer.json -text -diff whitespace=cr-at-eol
+model.safetensors binary

@@ -27,6 +27,13 @@ fn preview_without_init() {
         String::from_utf8_lossy(&result.stderr)
     );
     let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["embedding"]["model"], "minishlab/blink-8M-int8");
+    assert_eq!(report["embedding"]["dimensions"], 256);
+    let info = run(home, &["model-info"]);
+    assert!(info.status.success());
+    let notices = String::from_utf8(info.stdout).unwrap();
+    assert!(notices.contains(report["embedding"]["revision"].as_str().unwrap()));
+    assert!(notices.contains("MIT License"));
     let files = report["kit"].as_object().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("agents/project");
     let mut pending = vec![root.clone()];

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod blink;
 mod cli;
 #[cfg(target_os = "linux")]
 mod hermes;
