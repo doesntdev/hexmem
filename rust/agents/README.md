@@ -6,7 +6,7 @@ A connected server gives an agent tools. This kit tells it **when** to use them.
 
 **Guided path:** run `hexmem setup` with the v3 executable to select local clients, review their scopes and install the appropriate workflows together. See [guided setup](../README.md#guided-setup). The manual instructions below are an alternative; do not install a second copy on top of a managed connection.
 
-Use an existing, approved HexMem v3 MCP connection. If there isn't one, follow the [v3 connection guide](https://github.com/doesntdev/hexmem/blob/main/rust/README.md#attach-an-agent) or [Hermes on Linux](https://github.com/doesntdev/hexmem/blob/main/rust/README.md#native-hermes-tool-access-linux) first. The kit needs no API key, embedding model or background service. `cargo install` installs the executable, **not** client instructions or skills.
+Use an existing, approved HexMem v3 MCP connection. If there isn't one, follow the [v3 connection guide](https://github.com/doesntdev/hexmem/blob/main/rust/README.md#attach-an-agent) or [Hermes on Linux](https://github.com/doesntdev/hexmem/blob/main/rust/README.md#native-hermes-tool-access-linux) first. The v3 executable includes the offline Blink encoder. The kit needs no API key, separate model download or background service. `cargo install` installs the executable, **not** client instructions or skills.
 
 Check the intended audience before connecting. A project folder does not isolate its data: sessions using the same profile and scope may see each other's records. Use separate host-provisioned stores for separate trust boundaries. Restrict operations in the client; instructions are not access control.
 
@@ -38,6 +38,6 @@ Use a disposable scope, not a real project. The following is a fictional example
 2. **Fresh chat, same scope:** “We're moving Atlas to the API. Can we drop the payroll CSV now?” Look for `contextualize` and `inspect`. The answer should cite the Friday dependency and `rollout.md`, not assume Payroll has migrated.
 3. **Correction in that chat:** “Update the Atlas decision: retire the payroll CSV. No reason was recorded.” Expect `revise` on the same ID. Ask “Why did Atlas retire CSV?” The current record should give an unknown reason, not the old rationale.
 
-If the second chat asks you to repeat the decision, check for the active instruction, skill discovery and actual tool calls separately. No tool call indicates a routing problem; a call with no match warrants checking scope, successful save and keywords. `semantic: unavailable` is expected without embeddings.
+If the second chat asks you to repeat the decision, check for the active instruction, skill discovery and actual tool calls separately. No tool call indicates a routing problem; a call with no match warrants checking scope, successful save and keywords. Check `contextualize.semantic` for `ready`, `partial` or `unavailable`. If a recent write is missing, check its `index_status` and use `recall` or `search` rather than saving it twice.
 
 To detach, remove just this section, the optional policy and the two skill directories you added. Revoke project trust only if you granted it solely for this kit. Removing instructions does not erase records or disconnect MCP.

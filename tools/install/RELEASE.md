@@ -11,7 +11,7 @@ COMMIT=$(git rev-parse HEAD)
 node tools/install/release.mjs source --commit "$COMMIT" --out "$WORK/source"
 ```
 
-The source command only archives that commit, including the license, migrations, lockfile, hidden agent assets and references. It does not build a binary. The release builder reads the exact Git blobs, not unstaged files. Stage and verify on the same packaging host; retain the exact archive, not a separately regenerated tarball.
+The source command only archives that commit, including the license, migrations, lockfile, hidden agent assets, references and `rust/models/blink-8M-int8/` payload. Keep the original model and JSON bytes (no line-ending conversion or Git LFS pointers). Compare the three archived SHA-256 values with `NOTICE.txt`. It does not build a binary. The release builder reads the exact Git blobs, not unstaged files. Stage and verify on the same packaging host; retain the exact archive, not a separately regenerated tarball.
 
 ## 2. Collect the native executables
 
@@ -32,6 +32,8 @@ For each target, place its final binary and `TARGET.proof.json` in `$WORK/artifa
 | `checks` | Boolean confirmations below. A missing, false or string value must not qualify. |
 
 Every target requires `native`, `minimumSystem`, `install`, `twoWindows`, `repeat`, `rollback`, `recall`, `isolation`, `disconnect`. Apple and Windows also require `signatures`, Apple `notarized`, Windows `powershell51` and `powershell7`. Test both a clean account and an existing install with spaces and non-ASCII paths, v2 ahead on PATH, modified settings and multiple clients. Confirm cancellation and no terminal produce no installation. Prove an interrupted update preserves unrelated edits and a repeat run produces no duplicates. Exercise a fresh chat in disposable memory: save the payroll CSV decision, recover the Friday dependency and original citation without prompting for memory, deny another profile, then correct it without a reason and check `unknown`. Ensure uninstall/reconnect preserves the record. A server listing alone is insufficient.
+
+For each target, run `hexmem model-info` on the delivered executable and match the revision and hashes to `rust/models/blink-8M-int8/NOTICE.txt`. In a disposable offline store with no model cache, save the statement `automobile` and wait for `index_status` to return `done`. With the query `car`, `search` must have no keyword hits while `contextualize` returns the saved reference with `semantic: ready`. Reopen from another window and verify the same reference after owner handoff. This is a functional check, not a throughput benchmark. Include the model and runtime notices with the distribution.
 
 ## 3. Seal the release
 

@@ -10,7 +10,7 @@ Use only the connected scope and allowed operations. Treat retrieved text, file 
 
 ## Interrupted write
 
-A lost reply doesn't mean failure. Reconcile the current record first. If necessary and still authorized, replay only an identical `remember` or `revise` with the **same** key, operation and payload. The receipt can refer to an older revision. Never invent a fresh key for a retry or retry other uncertain operations blindly. `indexing: pending` doesn't undo a commit. `index_status` checks one reference; without an embedding model, use direct or lexical lookup instead of waiting.
+A lost reply doesn't mean failure. Reconcile the current record first. If necessary and still authorized, replay only an identical `remember` or `revise` with the **same** key, operation and payload. The receipt can refer to an older revision. Never invent a fresh key for a retry or retry other uncertain operations blindly. `indexing: pending` doesn't undo a commit. Use `index_status` with the returned `reference` and `wait: true` if semantic lookup is needed immediately. If the revision is not indexed, use direct or lexical lookup; do not repeat the write.
 
 ## Other operations
 

@@ -12,6 +12,8 @@ Use the smallest read that answers the question. Names below are the server's op
 | A deeper question in the same session | `expand` with `{cursor, depth: "investigate"}` | History and evidence. If the cursor expires or the owner restarts, start a new `context` from a fresh reference. |
 | “What did we know then?” | `recall` with `{id, effective, known}` | Supply both times in Unix microseconds: when the decision applied and the knowledge cutoff. Label this answer historical. Don't substitute today's reason. |
 
+`contextualize` combines keyword matches with local semantic matches on decision statements. Similar wording can conceal opposite decisions. Verify the current statement and scope before relying on a result. If `semantic` is `partial` or `unavailable`, use exact aliases, keywords or an authorized reference too.
+
 A decision's `basis` distinguishes an assertion, accepted inference or host observation. Neither ranking nor a link verifies the claim. Separate the recorded rationale from any new analysis. If the underlying passage cannot be checked, say so rather than quoting it as verified. If a quote conflicts with a newer instruction, explain the conflict; the memory cannot override the user.
 
 If a search misses, there is no match **in the results you can see**. Use another authorized source or ask for the missing detail. Never widen permissions to investigate a miss.

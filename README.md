@@ -71,7 +71,7 @@ JSON
 echo '{"query":"Why keep CSV?"}' | hm contextualize
 ```
 
-Read `matches[0].decision.reason` for the quote and citation. `semantic: unavailable` is expected without a local embedding model. Use `hm tools` for the full schemas.
+Read `matches[0].decision.reason` for the quote and citation. `contextualize` combines keywords with [Blink-8M INT8](rust/models/blink-8M-int8/NOTICE.txt) running on your CPU. The model is built into the executable. `semantic: ready` means the index is available, not that the top result is correct. Use `hm tools` for the full schemas.
 
 ## Connect an agent
 
@@ -99,7 +99,7 @@ The kit includes a [two-session walkthrough](rust/agents/README.md#try-two-sessi
 
 ## Inside the engine
 
-- **Look up a decision** by alias or ID, search by keyword, or add local embeddings. [Turso and VecStore are replaceable adapters](rust/README.md#embedded-adapter-boundaries).
+- **Look up a decision** by alias or ID, use `search` for keywords, or `contextualize` to find related statements even when the wording changes. [Turso and VecStore are replaceable adapters](rust/README.md#embedded-adapter-boundaries).
 - **Build context on demand.** Retrieve supporting and opposing records, distinguish leads from quoted reasons, and inspect the saved source. A recorded explanation is [not proof that the decision worked](rust/README.md#claims-and-checks).
 - **Keep a history.** Revise a decision without rewriting its prior evidence. Read [history and withdrawal semantics](rust/README.md#history-withdrawal-and-offline-transfer) before using `forget`.
 
