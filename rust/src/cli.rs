@@ -13,7 +13,7 @@ use std::{
 #[command(
     version,
     about = "HexMem, preserve understanding.",
-    after_help = "Management: hexmem setup [--dry-run [--json]], doctor [--json], uninstall (no root or scope). Scoped commands: init, mcp, hermes-mcp (Linux), serve, export, restore, observe, verify, forget, purge, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
+    after_help = "Management: hexmem setup [--dry-run [--json]], doctor [--json], uninstall, model-info (no root or scope). Scoped commands: init, mcp, hermes-mcp (Linux), serve, export, restore, observe, verify, forget, purge, tools, capture-policy, source-event, project-open, task-start, capture, accept, review, retry-learning, jobs, index, stage, activate, resolve-job, remember, revise, search, recall, resolve, explain, inspect, link, context, expand, contextualize. Tool commands accept one JSON object on stdin."
 )]
 struct Options {
     /// Host-controlled data directory. Must be private on Unix.
@@ -22,9 +22,12 @@ struct Options {
     /// One project per session, never chosen by tool input.
     #[arg(long)]
     scope: String,
-    /// Explicit local word vector file. Never downloaded or inferred.
+    /// Override bundled Blink with a host-supplied text word-vector file.
     #[arg(long)]
     embeddings: Option<PathBuf>,
+    /// Use only lexical/evidence retrieval. Do not create or update vectors.
+    #[arg(long, conflicts_with = "embeddings")]
+    no_embeddings: bool,
     #[arg(long)]
     snapshot: Option<PathBuf>,
     #[arg(long)]
@@ -50,6 +53,7 @@ pub async fn run() -> Result<()> {
     }
     if options.operation == "hermes-mcp" {
         if options.embeddings.is_some()
+            || options.no_embeddings
             || options.destination.is_some()
             || options.snapshot.is_some()
             || options.port != 0
@@ -103,17 +107,25 @@ pub async fn run() -> Result<()> {
         );
         return Ok(());
     }
-    let model = options
-        .embeddings
-        .map(|file| hexmem::WordVectors::load(&std::fs::read(file)?))
-        .transpose()?;
-    if matches!(options.operation.as_str(), "stage" | "activate" | "index") {
-        use hexmem::Embedding;
-        let m = model
-            .as_ref()
-            .ok_or(Error::Invalid("provide --embeddings"))?;
+    let op = options.operation.as_str();
+    let maintenance = matches!(op, "stage" | "activate" | "index");
+    let service = matches!(op, "mcp" | "serve");
+    let recall = matches!(op, "contextualize" | "project-open" | "task-start");
+    let publishes = matches!(op, "remember" | "revise" | "accept" | "observe");
+    let model: Option<Box<dyn hexmem::Embedding>> = match options.embeddings {
+        Some(file) => Some(Box::new(hexmem::WordVectors::load(&std::fs::read(file)?)?)),
+        None if !options.no_embeddings && (maintenance || service || recall || publishes) => {
+            crate::blink::bundled().await
+        }
+        None => None,
+    };
+    if maintenance {
+        if options.no_embeddings {
+            return Err(Error::Invalid("index management requires embeddings"));
+        }
+        let m = model.as_deref().ok_or(Error::Unavailable)?;
         let owner = engine.owner();
-        let output = match options.operation.as_str() {
+        let output = match op {
             "stage" => {
                 serde_json::json!({"active":false,"staging":engine.stage_index(&owner,&scope,m,128).await?})
             }
@@ -125,16 +137,23 @@ pub async fn run() -> Result<()> {
         println!("{output}");
         return Ok(());
     }
-    let session = Session {
+    let mut session = Session {
         engine,
         actor,
         scope,
         model,
     };
-    if options.operation == "serve" {
+    if service {
+        session
+            .engine
+            .check_access(&session.actor, &session.scope, Rights::READ)
+            .await?;
+        session.prime_index().await;
+    }
+    if op == "serve" {
         return crate::http::serve(session, &options.root, options.port).await;
     }
-    if options.operation == "mcp" {
+    if op == "mcp" {
         return session
             .serve_with_indexer(session.engine.with_task(mcp::serve(&session)))
             .await;
@@ -149,7 +168,10 @@ pub async fn run() -> Result<()> {
     }
     let args =
         serde_json::from_slice(&bytes).map_err(|_| Error::Invalid("expected JSON on stdin"))?;
-    match options.operation.as_str() {
+    if recall {
+        session.prime_index().await;
+    }
+    match op {
         "observe" => {
             let event: hexmem::SourceEvent = serde_json::from_value(args)
                 .map_err(|_| Error::Invalid("expected key, origin and text"))?;
@@ -285,7 +307,12 @@ pub async fn run() -> Result<()> {
                 .await?;
             println!("{}", serde_json::json!({"resolved":true}));
         }
-        _ => println!("{}", session.call(&options.operation, args).await?),
+        _ => println!("{}", session.call(op, args).await?),
+    }
+    // The receipt describes commit time. Index failure must never turn a
+    // committed one-shot write into an error that invites a duplicate retry.
+    if publishes {
+        session.prime_index().await;
     }
     Ok(())
 }

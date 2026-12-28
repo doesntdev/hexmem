@@ -11,6 +11,17 @@ async fn two_sessions_one_commit() {
     let mut owner = client(h, &id);
     let mut second = client(h, &id);
     let record = owner.tool("remember", intent())["reference"].clone();
+    let wait = json!({"reference":record,"wait":true});
+    assert_eq!(second.tool("index_status", wait)["state"], "done");
+    let similar = json!({"query":"CSV export"});
+    let current = second.tool("contextualize", similar.clone());
+    assert_eq!(current["semantic"], "ready");
+    assert_eq!(
+        current["matches"][0]["decision"]["record"]["reference"],
+        record
+    );
+    let isolated = client(h, &other).tool("contextualize", similar);
+    assert_eq!(isolated["matches"], json!([]));
     let cursor =
         owner.tool("context", json!({"reference":record,"depth":"explain"}))["cursor"].clone();
     assert!(cursor.is_string());
@@ -44,6 +55,13 @@ async fn two_sessions_one_commit() {
     };
     assert_eq!(confirmed["hits"][0]["revision"], 2);
     drop(owner);
+    let now = &confirmed["hits"][0];
+    let state = second.tool("index_status", json!({"reference":now,"wait":true}));
+    assert_eq!(state["state"], "done");
+    assert_eq!(
+        second.tool("contextualize", query.clone())["semantic"],
+        "ready"
+    );
     assert_eq!(
         second.tool("search", query.clone())["hits"],
         confirmed["hits"]
@@ -57,6 +75,29 @@ async fn two_sessions_one_commit() {
         client(h, &id).tool("search", query)["hits"],
         confirmed["hits"]
     );
+}
+
+#[tokio::test]
+async fn an_older_owner_cannot_silently_disable_the_bundled_model() {
+    let d = home();
+    let h = d.path();
+    let id = fixture_binding(h, false).await;
+    let owner = client(h, &id);
+    let address = data(h).join("stores").join(&id).join("client-owner.json");
+    let mut info: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&address).unwrap()).unwrap();
+    // A pre-Blink owner identified itself using only the Cargo package version.
+    info["version"] = json!(env!("CARGO_PKG_VERSION"));
+    std::fs::write(&address, info.to_string()).unwrap();
+    let old = command(h)
+        .args(["connect", "--binding", &id])
+        .output()
+        .unwrap();
+    assert!(!old.status.success());
+    assert!(String::from_utf8_lossy(&old.stderr).contains("close other sessions"));
+    drop(owner);
+    let view = client(h, &id).tool("contextualize", json!({"query":"car"}));
+    assert_eq!(view["semantic"], "ready");
 }
 
 #[tokio::test]

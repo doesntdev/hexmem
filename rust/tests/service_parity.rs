@@ -135,6 +135,17 @@ fn current_credential_only_and_the_same_evidence_after_restart() {
         assert_eq!(status, 200);
         result
     };
+    let progress = call(
+        "index_status",
+        json!({"reference":saved["reference"],"wait":true}),
+    );
+    assert_eq!(progress["state"], "done");
+    let packet = call("contextualize", json!({"query":"storage"}));
+    assert_eq!(packet["semantic"], "ready");
+    assert_eq!(
+        packet["matches"][0]["decision"]["record"]["reference"],
+        saved["reference"]
+    );
     let found = call("search", json!({"query":"storage"}));
     assert_eq!(found["hits"][0], saved["reference"]);
     let result = call("explain", json!({"reference":found["hits"][0]}));

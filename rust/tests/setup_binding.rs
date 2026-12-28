@@ -55,19 +55,26 @@ async fn manual_binding_is_private() {
         client.call("forget", json!({"reference":record.reference}))["isError"],
         true
     );
+    // A read-only actor can use owner-maintained projections without gaining writes.
+    let status = client.tool(
+        "index_status",
+        json!({"reference":record.reference,"wait":true}),
+    );
+    assert_eq!(status["state"], "done");
+    let packet = client.tool("contextualize", json!({"query":"payroll"}));
+    assert_eq!(packet["semantic"], "ready");
+    assert_eq!(
+        packet["matches"][0]["decision"]["record"]["reference"],
+        json!(record.reference)
+    );
+    assert_eq!(client.call("remember", intent())["isError"], true);
     let mut foreign = record.reference.clone();
     foreign.address.scope = "foreign".into();
     assert_eq!(
         client.call("explain", json!({"reference":foreign}))["isError"],
         true
     );
-    assert_eq!(
-        client.tool("contextualize", json!({"query":"payroll"}))["matches"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(packet["matches"].as_array().unwrap().len(), 1);
     drop(client);
     let db = Engine::open(Config::new(&root)).await.unwrap();
     db.set_grant(

@@ -113,6 +113,39 @@ fn handshake_with_a_closed_input_must_return_the_tool_catalog() {
     assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 16);
 }
 #[test]
+fn blink_follows_hermes_owner_handoff_not_the_stdio_client() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    bootstrap(home, "one");
+    let mut owner = Client::start(home, "one");
+    owner.initialize();
+    let mut peer = Client::start(home, "one");
+    peer.initialize();
+    let receipt = peer.tool(
+        "remember",
+        json!({"key":"trip", "statement":"automobile", "origin":"test", "source":"fleet"}),
+    );
+    let wait = json!({"reference":receipt["reference"], "wait":true});
+    assert_eq!(owner.tool("index_status", wait)["state"], "done");
+    let query = json!({"query":"car"});
+    let packet = peer.tool("contextualize", query.clone());
+    assert_eq!(packet["semantic"], "ready");
+    assert_eq!(
+        packet["matches"][0]["decision"]["record"]["reference"],
+        receipt["reference"]
+    );
+    owner.close();
+    let edit = peer.tool("revise", json!({"key":"edited", "expected":receipt["reference"], "statement":"automobile", "origin":"test", "source":"fleet updated"}));
+    let wait = json!({"reference":edit["reference"], "wait":true});
+    assert_eq!(peer.tool("index_status", wait)["state"], "done");
+    assert_eq!(
+        peer.tool("contextualize", query)["matches"][0]["decision"]["record"]["reference"],
+        edit["reference"]
+    );
+    peer.close();
+}
+
+#[test]
 fn concurrent_clients_share_one_store_and_survive_owner_exit() {
     let home = tempfile::tempdir().unwrap();
     let h = home.path();

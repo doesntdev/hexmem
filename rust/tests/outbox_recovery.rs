@@ -12,7 +12,7 @@ fn cli_reports_a_committed_job_even_after_the_writer_exits() {
         let mut child = Command::new(env!("CARGO_BIN_EXE_hexmem"))
             .arg("--root")
             .arg(&path)
-            .args(["--scope", "demo", verb])
+            .args(["--scope", "demo", "--no-embeddings", verb])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

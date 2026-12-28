@@ -52,6 +52,14 @@ impl Identity {
             store: Handle::from_path(root(host, id).join("hexmem.db"))?,
         })
     }
+    fn verify(&self, host: &Host, binding: &Binding) -> Result<()> {
+        ensure!(
+            Binding::load(host, &binding.id)? == *binding
+                && Self::read(host, &binding.id)? == *self,
+            "connection changed; start a new session"
+        );
+        Ok(())
+    }
 }
 struct Owner {
     local: Arc<Local>,
@@ -84,7 +92,7 @@ fn open_lock(path: &Path) -> Result<File> {
 async fn peer(binding: &Binding, before: Option<String>) -> Result<transport::Stream> {
     let info: Address = serde_json::from_str(&before.context("owner not ready")?)?;
     ensure!(
-        &info.binding == binding && info.version == env!("CARGO_PKG_VERSION"),
+        &info.binding == binding && info.version == mcp::OWNER_VERSION,
         "close other sessions to finish switching versions"
     );
     let mut peer = timeout(WAIT, transport::connect(&info.name)).await??;
@@ -133,12 +141,7 @@ impl Connection {
         Ok(session)
     }
     fn verify(&self) -> Result<()> {
-        ensure!(
-            Binding::load(&self.host, &self.binding.id)? == self.binding
-                && Identity::read(&self.host, &self.binding.id)? == *self.identity,
-            "connection changed; start a new session"
-        );
-        Ok(())
+        self.identity.verify(&self.host, &self.binding)
     }
     async fn route(&self) -> Result<Option<transport::Stream>> {
         self.verify()?;
@@ -159,13 +162,16 @@ impl Connection {
         let before = read_text(&address)?;
         match lease.try_lock() {
             Ok(()) => {
-                let local = Arc::new(Local::open(self.host.clone(), self.binding.clone()).await?);
+                let mut local = Local::open(self.host.clone(), self.binding.clone()).await?;
                 self.verify()?;
+                local.session.prime_index().await;
+                self.verify()?;
+                let local = Arc::new(local);
                 let (listener, name) = transport::Listener::bind()?;
                 let info = Address {
                     name,
                     proof: Uuid::new_v4(),
-                    version: env!("CARGO_PKG_VERSION").into(),
+                    version: mcp::OWNER_VERSION.into(),
                     binding: self.binding.clone(),
                 };
                 replace(
@@ -173,12 +179,22 @@ impl Connection {
                     before.as_deref(),
                     Some(&serde_json::to_string(&info)?),
                 )?;
-                let task = tokio::spawn(listen(
+                let peers = listen(
                     listener,
                     info.proof,
-                    local.clone(),
-                    self.identity.clone(),
-                ));
+                    Arc::clone(&local),
+                    Arc::clone(&self.identity),
+                );
+                let owner = Arc::clone(&local);
+                let identity = Arc::clone(&self.identity);
+                let task = tokio::spawn(async move {
+                    owner
+                        .session
+                        .serve_bound(peers, || {
+                            identity.verify(&owner.host, &owner.binding).is_ok()
+                        })
+                        .await
+                });
                 self.owner
                     .set(Owner {
                         local,

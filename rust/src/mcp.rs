@@ -6,6 +6,9 @@ use std::io::{self, Write};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 pub const MAX_FRAME: u64 = 20 * 1024 * 1024;
+// Pre-Blink development binaries share our package version but cannot index.
+// Do not let a freshly updated client silently route to one of those owners.
+pub(crate) const OWNER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "/blink-1");
 const VERSION: &str = "2025-06-18";
 const MODERN: &str = "2026-07-28";
 const PROTOCOL: &str = "io.modelcontextprotocol/protocolVersion";

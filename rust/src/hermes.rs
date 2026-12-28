@@ -31,7 +31,7 @@ use tokio::{
 const MAX_REPLY: u64 = 64 * 1024 * 1024;
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Binding {
     directory: (u64, u64),
     database: (u64, u64),
@@ -90,7 +90,7 @@ impl Host {
         let binding = Binding::read(&root, uid)?;
         // Abstract Unix addresses disappear even after a crash. Each profile,
         // scope, data-directory identity and protocol build has its own endpoint.
-        let key = format!("{uid}:{binding:?}:{}:{scope}", env!("CARGO_PKG_VERSION"));
+        let key = format!("{uid}:{binding:?}:{}:{scope}", mcp::OWNER_VERSION);
         let socket = PathBuf::from(format!("\0hexmem-{:x}", Sha256::digest(key)));
         Ok(Self {
             binding,
@@ -142,14 +142,27 @@ impl Host {
         engine
             .check_access(&actor, &self.scope, hexmem::Rights::READ)
             .await?;
-        let session = Arc::new(Session {
+        let mut session = Session {
             engine,
             actor,
             scope: self.scope.clone(),
-            model: None,
-        });
+            model: crate::blink::bundled().await,
+        };
+        self.verify()?;
+        session.prime_index().await;
+        self.verify()?;
+        let session = Arc::new(session);
         let socket = UnixListener::bind(&self.socket)?;
-        let listener = tokio::spawn(accept(socket, self.uid, Arc::clone(&session)));
+        let peers = accept(socket, self.uid, Arc::clone(&session));
+        let owner = Arc::clone(&session);
+        let (root, uid, binding) = (self.root.clone(), self.uid, self.binding);
+        let listener = tokio::spawn(async move {
+            owner
+                .serve_bound(peers, || {
+                    Binding::read(&root, uid).is_ok_and(|b| b == binding)
+                })
+                .await
+        });
         self.owner
             .set(Owner { session, listener })
             .map_err(|_| Error::Busy)?;

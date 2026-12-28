@@ -63,12 +63,173 @@ impl Drop for Client {
     }
 }
 
+fn oneshot(path: &Path, operation: &str, input: Value) -> Value {
+    let mut child = binary(path, operation)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "{input}").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn blink_works_from_one_shot_cli_without_an_installed_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("private");
+    assert!(binary(&path, "init").output().unwrap().status.success());
+    let saved = oneshot(
+        &path,
+        "remember",
+        json!({"key":"car", "origin":"fleet", "source":"travel", "statement":"automobile"}),
+    );
+    let status = oneshot(
+        &path,
+        "index_status",
+        json!({"reference":saved["reference"]}),
+    );
+    assert_eq!(status["state"], "done");
+    let query = json!({"query":"car"});
+    assert_eq!(oneshot(&path, "search", query.clone())["hits"], json!([]));
+    let view = oneshot(&path, "contextualize", query);
+    assert_eq!(view["semantic"], "ready");
+    assert_eq!(
+        view["matches"][0]["decision"]["record"]["reference"],
+        saved["reference"]
+    );
+    let staged = oneshot(&path, "stage", json!({}));
+    assert_eq!(
+        staged["staging"]["generation"]["space"]["model"],
+        "minishlab/blink-8M-int8"
+    );
+    assert_eq!(oneshot(&path, "activate", json!({}))["active"], true);
+    assert!(
+        !binary(&path, "index")
+            .arg("--no-embeddings")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn blink_indexes_an_existing_store_and_tracks_new_revisions_by_default() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("private");
+    assert!(binary(&path, "init").output().unwrap().status.success());
+    let mut legacy = binary(&path, "mcp");
+    legacy.arg("--no-embeddings");
+    let mut first = Client::launch(legacy);
+    let saved = first.tool(
+        "remember",
+        json!({
+            "key":"fleet", "statement":"automobile", "origin":"policy",
+            "source":"Reason: passenger safety", "quote":"passenger safety"
+        }),
+    );
+    let query = json!({"query":"car"});
+    assert_eq!(
+        first.tool("contextualize", query.clone())["semantic"],
+        "unavailable"
+    );
+    first.close();
+
+    let mut c = Client::new(&path);
+    let wait = |c: &mut Client, receipt: &Value| {
+        let state = c.tool(
+            "index_status",
+            json!({"reference":receipt["reference"],"wait":true}),
+        );
+        assert_eq!(state["state"], "done");
+    };
+    wait(&mut c, &saved);
+    let unrelated = c.tool(
+        "remember",
+        json!({
+            "key":"food", "statement":"cabbage", "origin":"menu", "source":"vegetables"
+        }),
+    );
+    wait(&mut c, &unrelated);
+    assert_eq!(c.tool("search", query.clone())["hits"], json!([]));
+    let result = c.tool("contextualize", query.clone());
+    assert_eq!(result["semantic"], "ready");
+    let decision = &result["matches"][0]["decision"];
+    assert_eq!(decision["record"]["reference"], saved["reference"]);
+    assert_eq!(
+        c.tool(
+            "inspect",
+            json!({"citation":decision["reason"]["citation"]})
+        )["text"],
+        "passenger safety"
+    );
+    let revised = c.tool(
+        "revise",
+        json!({
+            "expected":saved["reference"], "key":"fleet-2", "statement":"automobile",
+            "origin":"new policy", "source":"No explanation."
+        }),
+    );
+    wait(&mut c, &revised);
+    c.close();
+    let mut reopened = Client::new(&path);
+    let latest = reopened.tool("contextualize", query);
+    let decision = &latest["matches"][0]["decision"];
+    assert_eq!(decision["record"]["reference"], revised["reference"]);
+    assert_eq!(decision["reason"]["status"], "unknown");
+    assert!(
+        latest["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["decision"]["record"]["reference"] != saved["reference"])
+    );
+    reopened.close();
+}
+
+#[test]
+fn blink_drains_multiple_startup_batches_without_another_write() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("private");
+    assert!(binary(&path, "init").output().unwrap().status.success());
+    let mut cmd = binary(&path, "mcp");
+    cmd.arg("--no-embeddings");
+    let mut writer = Client::launch(cmd);
+    let mut receipts = Vec::new();
+    // More than both the first 32 entries and the first background batch.
+    for n in 0..67 {
+        let item = writer.tool(
+            "remember",
+            json!({
+                "key":format!("job-{n}"), "statement":format!("automobile {n}"),
+                "origin":"policy", "source":"fleet"
+            }),
+        );
+        receipts.push(item["reference"].clone());
+    }
+    writer.close();
+    let mut session = Client::new(&path);
+    for reference in receipts {
+        let status = session.tool("index_status", json!({"reference":reference, "wait":true}));
+        assert_eq!(status["state"], "done");
+        assert_eq!(status["attempts"], 1);
+    }
+    let packet = session.tool("contextualize", json!({"query":"car"}));
+    assert_eq!(packet["semantic"], "ready");
+    assert!(!packet["matches"].as_array().unwrap().is_empty());
+    session.close();
+}
+
 #[test]
 fn model_enabled_session_indexes_both_the_startup_backlog_and_new_commits() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("private");
     assert!(binary(&path, "init").output().unwrap().status.success());
-    let mut first = Client::new(&path);
+    let mut offline = binary(&path, "mcp");
+    offline.arg("--no-embeddings");
+    let mut first = Client::launch(offline);
     let old=first.tool("remember",json!({"statement":"storage","key":"old","origin":"user","source":"swap it","quote":"swap it"}));
     first.close();
     let model = d.path().join("model");
@@ -100,6 +261,25 @@ fn model_enabled_session_indexes_both_the_startup_backlog_and_new_commits() {
             expected
         );
     }
+    c.close();
+    // A default startup must neither reuse nor replace a custom vector space.
+    let mut other = Client::new(&path);
+    let packet = other.tool("contextualize", json!({"query":"storage"}));
+    assert_eq!(packet["semantic"], "unavailable");
+    assert_eq!(
+        packet["matches"][0]["decision"]["record"]["reference"],
+        old["reference"]
+    );
+    other.close();
+    let mut resume = binary(&path, "mcp");
+    resume.arg("--embeddings").arg(&model);
+    let mut c = Client::launch(resume);
+    let packet = c.tool("contextualize", json!({"query":"persistence"}));
+    assert_eq!(packet["semantic"], "ready");
+    assert_eq!(
+        packet["matches"][0]["decision"]["record"]["reference"],
+        old["reference"]
+    );
     c.close();
 }
 #[test]

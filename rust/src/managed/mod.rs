@@ -174,7 +174,7 @@ impl Local {
             engine,
             actor,
             scope: binding.id.clone(),
-            model: None,
+            model: crate::blink::bundled().await,
         };
         Ok(Self {
             host,

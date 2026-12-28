@@ -63,6 +63,69 @@ async fn same_directory_switches_backends_without_rewriting_memories() {
         assert_eq!(page.hits[0].reference, r.reference);
     }
 }
+// Hold only the off-thread candidate builder, not HexMem's storage gate. This
+// makes an index publication land exactly between snapshot and revalidation.
+struct DuringBuild {
+    began: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    resume: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+impl IndexFactory for DuringBuild {
+    fn build(&self, rows: Vec<Vec<f32>>) -> Result<Box<dyn CandidateIndex>> {
+        if let Some(began) = self.began.lock().unwrap().take() {
+            began.send(()).unwrap();
+            self.resume
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+        }
+        Exact.build(rows)
+    }
+}
+
+#[tokio::test]
+async fn background_publication_keeps_lexical_evidence_until_the_next_query() {
+    let d = tempdir().unwrap();
+    let (began, started) = tokio::sync::oneshot::channel();
+    let (resume, release) = std::sync::mpsc::channel();
+    let barrier = DuringBuild {
+        began: std::sync::Mutex::new(Some(began)),
+        resume: std::sync::Mutex::new(release),
+    };
+    let e = Engine::open(Config::new(d.path().join("store")).with_index(barrier))
+        .await
+        .unwrap();
+    let a = e.owner();
+    let model = WordVectors::load(b"left 1 0\nright 0 1").unwrap();
+    let original = e.remember(&a, cmd("1", "left")).await.unwrap();
+    e.index_pending(&a, "A", &model, 1).await.unwrap();
+    e.remember(&a, cmd("2", "right")).await.unwrap();
+    let publish = async {
+        tokio::time::timeout(std::time::Duration::from_secs(10), started)
+            .await
+            .unwrap()
+            .unwrap();
+        e.index_pending(&a, "A", &model, 1).await.unwrap();
+        resume.send(()).unwrap();
+    };
+    let (answer, ()) = tokio::join!(
+        e.contextualize(&a, "A", "left", Some(&model), None),
+        publish
+    );
+    let packet = answer.unwrap();
+    assert_eq!(
+        packet.matches[0].decision.record.reference,
+        original.reference
+    );
+    assert_eq!(packet.semantic, hexmem::Coverage::Partial);
+    assert!(packet.partial);
+    let next = e
+        .contextualize(&a, "A", "left", Some(&model), None)
+        .await
+        .unwrap();
+    assert_eq!(next.semantic, hexmem::Coverage::Ready);
+}
+
 struct Invalid;
 impl IndexFactory for Invalid {
     fn build(&self, _: Vec<Vec<f32>>) -> Result<Box<dyn CandidateIndex>> {

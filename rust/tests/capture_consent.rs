@@ -47,6 +47,9 @@ fn host_restarts_with_accepted_reason_but_capture_remains_opt_in_and_scoped() {
     let accepted = hm("accept", correction.clone());
     assert_eq!(hm("accept", correction), accepted);
     let packet = hm("task-start", q.clone());
+    assert_eq!(packet["semantic"], "ready");
+    let check = hm("index_status", json!({"reference":accepted["reference"]}));
+    assert_eq!(check["state"], "done");
     assert_eq!(
         packet["matches"][0]["decision"]["reason"]["quote"],
         "easier upgrades"

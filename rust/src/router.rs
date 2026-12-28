@@ -90,6 +90,10 @@ impl Engine {
             };
             match self.semantic_search(a, scope, m, query, 32).await {
                 Ok(p) => Ok((p.hits, p.coverage)),
+                // A new vector can land while HNSW is running. Discard that
+                // candidate set, not the lexical evidence. Policy and live-head
+                // generation are still checked below before returning anything.
+                Err(Error::RefreshRequired) => Ok((vec![], Coverage::Partial)),
                 Err(Error::Unavailable | Error::Invalid(_) | Error::Integrity) => {
                     Ok((vec![], Coverage::Unavailable))
                 }
