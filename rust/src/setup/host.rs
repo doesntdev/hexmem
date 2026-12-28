@@ -1,0 +1,203 @@
+//! Locate only the user directories we actually need. No project or chat scan.
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    env,
+    ffi::OsStr,
+    path::{Component, Path, PathBuf},
+};
+
+#[derive(Clone, Debug)]
+pub(crate) struct Host {
+    pub home: PathBuf,
+    pub data: PathBuf,
+}
+
+pub(super) fn absolute(p: &Path) -> bool {
+    p.is_absolute()
+        && !p
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        && p.to_str().is_some_and(|s| !s.chars().any(char::is_control))
+}
+
+pub(super) fn location(var: &str, fallback: PathBuf) -> Result<PathBuf> {
+    let path = env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or(fallback);
+    ensure!(
+        absolute(&path),
+        "{var} must be an absolute local path without control characters"
+    );
+    Ok(path)
+}
+
+impl Host {
+    pub fn discover() -> Result<Self> {
+        let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = location(key, PathBuf::new())
+            .context("cannot determine the current user's home directory")?;
+        let data = if cfg!(windows) {
+            location("LOCALAPPDATA", home.join("AppData/Local"))?.join("HexMem")
+        } else if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/HexMem")
+        } else {
+            location("XDG_DATA_HOME", home.join(".local/share"))?.join("hexmem")
+        };
+        Ok(Self { home, data })
+    }
+    pub fn shown_command(&self, path: &Path) -> String {
+        let path = path.to_string_lossy();
+        if cfg!(windows) {
+            format!("& '{}'", path.replace('\'', "''"))
+        } else {
+            format!("'{}'", path.replace('\'', "'\\''"))
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Client {
+    Hermes,
+    Codex,
+    OpenCode,
+    Claude,
+    Manual,
+    Cli,
+}
+impl Client {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hermes => "Hermes",
+            Self::Codex => "Codex CLI",
+            Self::OpenCode => "OpenCode",
+            Self::Claude => "Claude Code",
+            Self::Manual => "Other local MCP app",
+            Self::Cli => "Install CLI only",
+        }
+    }
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Hermes => "hermes",
+            Self::Codex => "codex",
+            Self::OpenCode => "opencode",
+            Self::Claude => "claude",
+            Self::Manual => "manual",
+            Self::Cli => "cli",
+        }
+    }
+    pub fn installed(self) -> bool {
+        let Some(path) = env::var_os("PATH") else {
+            return false;
+        };
+        env::split_paths(&path)
+            .filter(|p| p.is_absolute())
+            .any(|dir| {
+                let suffixes: &[&str] = if cfg!(windows) {
+                    &[".exe", ".cmd", ".bat"]
+                } else {
+                    &[""]
+                };
+                suffixes
+                    .iter()
+                    .any(|s| dir.join(format!("{}{s}", self.slug())).is_file())
+            })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Mode {
+    ReadOnly,
+    OnRequest,
+    Confirmed,
+}
+impl Mode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "Read only",
+            Self::OnRequest => "Save when I ask · approve each write",
+            Self::Confirmed => "Save confirmed decisions automatically",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum State {
+    Detected,
+    Missing,
+    Managed,
+    Existing,
+    Conflict,
+    Available,
+}
+impl State {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Detected => "detected",
+            Self::Missing => "not found · locate",
+            Self::Existing => "already configured · keep",
+            Self::Managed => "configured · manage",
+            Self::Conflict => "conflict · review",
+            Self::Available => "available",
+        }
+    }
+}
+#[derive(Debug, Clone)]
+pub(super) struct Target {
+    pub client: Client,
+    pub profile: String,
+    pub home: PathBuf,
+    pub state: State,
+}
+impl Target {
+    pub fn new(client: Client, home: PathBuf) -> Self {
+        let state = if matches!(client, Client::Cli | Client::Manual) {
+            State::Available
+        } else if home.is_dir() || client.installed() {
+            State::Detected
+        } else {
+            State::Missing
+        };
+        Self {
+            client,
+            home,
+            profile: String::new(),
+            state,
+        }
+    }
+    pub fn label(&self) -> String {
+        if self.profile.is_empty() {
+            self.client.label().into()
+        } else {
+            format!("{} / {}", self.client.label(), self.profile)
+        }
+    }
+    pub fn id(&self) -> String {
+        let mut sum = Sha256::new();
+        for field in [
+            OsStr::new(self.client.slug()),
+            OsStr::new(&self.profile),
+            self.home.as_os_str(),
+        ] {
+            sum.update(field.as_encoded_bytes());
+            sum.update([0]);
+        }
+        format!("{:x}", sum.finalize())
+    }
+}
+
+impl Target {
+    pub fn modes(&self) -> Vec<Mode> {
+        match self.client {
+            Client::Cli | Client::Manual => vec![Mode::ReadOnly],
+            Client::Hermes | Client::Claude => vec![Mode::ReadOnly, Mode::Confirmed],
+            Client::Codex | Client::OpenCode => {
+                vec![Mode::OnRequest, Mode::ReadOnly, Mode::Confirmed]
+            }
+        }
+    }
+}

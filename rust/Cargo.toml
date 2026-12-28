@@ -25,6 +25,8 @@ turso = { version = "=0.8.4", default-features = false }
 uuid = { version = "1", features = ["serde", "v4"] }
 
 tempfile = "3"
+console = "0.16.3"
+anyhow = "1.0.105"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
