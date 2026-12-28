@@ -1,8 +1,9 @@
 //! Scoped, extractive RAG. Only the host may choose local model adapters.
+use crate::history::LIVE;
 use crate::sql::Connection;
 use crate::{
     Actor, Coverage, Embedding, Engine, Error, Packet, Reason, Ref, Relation, Result, Rights, Span,
-    evidence, graph, ranking,
+    evidence, graph, lexical, ranking,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -34,15 +35,24 @@ async fn current(db: &Connection, scope: &str, refs: Vec<Ref>) -> Result<Vec<Ref
     if refs.is_empty() {
         return Ok(vec![]);
     }
-    let slots = std::iter::repeat_n("?", refs.len())
+    // IN only constrains the scope prefix on Turso 0.8.4. Keep the bounded
+    // list of requested ids on the outside of the nested loop instead.
+    let slots = std::iter::repeat_n("(?)", refs.len())
         .collect::<Vec<_>>()
         .join(",");
-    let args = std::iter::once(scope)
-        .chain(refs.iter().map(|r| r.address.id.as_str()))
+    let args = refs
+        .iter()
+        .map(|r| r.address.id.as_str())
+        .chain([scope])
         .collect::<Vec<_>>();
     let mut rows = db
         .query(
-            format!("SELECT id,revision FROM live_heads WHERE scope=? AND id IN ({slots})"),
+            format!(
+                "WITH wanted(id) AS (VALUES {slots})
+                 SELECT h.id,h.revision FROM wanted AS w
+                 CROSS JOIN heads AS h INDEXED BY sqlite_autoindex_heads_1 ON h.id=w.id
+                 WHERE h.scope=? AND {LIVE}"
+            ),
             args,
         )
         .await?;
@@ -84,32 +94,22 @@ impl Engine {
                 version(&db, scope).await?,
             )
         };
-        let semantics = async {
-            let Some(m) = model else {
-                return Ok((vec![], Coverage::Unavailable));
-            };
+        let words = lexical::context_terms(query)?;
+        let (hits, semantic) = if let Some(m) = model {
             match self.semantic_search(a, scope, m, query, 32).await {
-                Ok(p) => Ok((p.hits, p.coverage)),
-                // A new vector can land while HNSW is running. Discard that
-                // candidate set, not the lexical evidence. Policy and live-head
-                // generation are still checked below before returning anything.
-                Err(Error::RefreshRequired) => Ok((vec![], Coverage::Partial)),
+                Ok(p) => (p.hits, p.coverage),
+                // A projection may land during ranking. Keep lexical evidence;
+                // policy and head changes still fence the whole packet below.
+                Err(Error::RefreshRequired) => (vec![], Coverage::Partial),
                 Err(Error::Unavailable | Error::Invalid(_) | Error::Integrity) => {
-                    Ok((vec![], Coverage::Unavailable))
+                    (vec![], Coverage::Unavailable)
                 }
-                Err(e) => Err(e),
+                Err(e) => return Err(e),
             }
+        } else {
+            (vec![], Coverage::Unavailable)
         };
-        let (lexical, (hits, semantic)) =
-            tokio::try_join!(self.search(a, scope, query), semantics)?;
-        let ranked = ranking::fuse(lexical.hits, hits);
-        let mut packet = Grounded {
-            partial: lexical.partial || ranked.len() > 8 || semantic == Coverage::Partial,
-            semantic,
-            matches: vec![],
-            leads: vec![],
-            generated: vec![],
-        };
+        let mut packet;
         {
             let _guard = self.gate.lock().await;
             let db = self.connect().await?;
@@ -118,13 +118,19 @@ impl Engine {
             {
                 return Err(Error::RefreshRequired);
             }
-            let (leads, partial) = crate::passages::locate(&db, scope, query).await?;
-            packet.leads = leads;
-            packet.partial |= partial;
-            for r in current(&db, scope, ranked).await?.into_iter().take(8) {
-                let decision = evidence::explain_pinned(&db, &r).await?;
-                let walk = graph::traverse(&db, &r, 16).await?;
-                packet.partial |= walk.partial;
+            let (literal, clipped) = lexical::lookup(&db, scope, &words).await?;
+            let ranked = ranking::fuse(literal, hits);
+            let (leads, partial) = crate::passages::locate(&db, scope, &words).await?;
+            packet = Grounded {
+                partial: partial || clipped || ranked.len() > 8 || semantic == Coverage::Partial,
+                semantic,
+                matches: vec![],
+                leads,
+                generated: vec![],
+            };
+            let mut roots = current(&db, scope, ranked).await?;
+            roots.truncate(8);
+            for (decision, linked) in evidence::packets(&db, &roots).await? {
                 let mut item = Match {
                     decision,
                     opposing: vec![],
@@ -132,10 +138,17 @@ impl Engine {
                     verifications: vec![],
                     disputed: false,
                 };
+                if !linked {
+                    packet.matches.push(item);
+                    continue;
+                }
+                let r = &item.decision.record.reference;
+                let walk = graph::traverse(&db, r, 16).await?;
+                packet.partial |= walk.partial;
                 let mut verifications = std::collections::BTreeSet::new();
                 let mut links = BTreeMap::new();
                 let mut refs = vec![];
-                for edge in walk.edges.into_iter().filter(|edge| edge.subject == r) {
+                for edge in walk.edges.into_iter().filter(|edge| &edge.subject == r) {
                     let against = match edge.relation {
                         Relation::ContradictedBy => true,
                         Relation::VerifiedBy | Relation::SupportedBy => false,
@@ -148,26 +161,26 @@ impl Engine {
                     links
                         .entry(key)
                         .and_modify(|flag| *flag |= against)
-                        .or_insert(against);
-                    refs.push(edge.object);
+                        .or_insert_with(|| {
+                            refs.push(edge.object);
+                            against
+                        });
                 }
                 let eligible = current(&db, scope, refs).await?;
-                for object in eligible {
-                    if let Some(against) =
-                        links.remove(&(object.address.id.clone(), object.revision))
+                for (related, _) in evidence::packets(&db, &eligible).await? {
+                    let object = &related.record.reference;
+                    let key = (object.address.id.clone(), object.revision);
+                    let against = links.remove(&key).ok_or(Error::Integrity)?;
+                    let target = if against {
+                        &mut item.opposing
+                    } else if related.record.basis == crate::Basis::Observed
+                        && verifications.contains(&key)
                     {
-                        let related = evidence::explain_pinned(&db, &object).await?;
-                        let target = if against {
-                            &mut item.opposing
-                        } else if related.record.basis == crate::Basis::Observed
-                            && verifications.contains(&(object.address.id.clone(), object.revision))
-                        {
-                            &mut item.verifications
-                        } else {
-                            &mut item.supporting
-                        };
-                        target.push(related);
-                    }
+                        &mut item.verifications
+                    } else {
+                        &mut item.supporting
+                    };
+                    target.push(related);
                 }
                 packet.partial |= !links.is_empty();
                 item.disputed = !item.opposing.is_empty();

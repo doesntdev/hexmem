@@ -26,17 +26,33 @@ pub(crate) async fn tick(db: &Connection) -> Result<i64> {
     Ok(next)
 }
 
+// Same visibility predicate as live_heads (010_withdrawal.sql). Turso 0.8.4 scans
+// the entire view inside joins. Use the composite PK on the underlying table.
+pub(crate) const LIVE: &str = "(h.expire_at IS NULL OR h.expire_at>unixepoch('now'))";
+
+pub(crate) async fn current(db: &Connection, address: &Address) -> Result<(Ref, Option<i64>)> {
+    let row = one(
+        db,
+        &format!(
+            "SELECT h.revision,h.expire_at FROM heads AS h INDEXED BY sqlite_autoindex_heads_1
+                  WHERE h.scope=? AND h.id=? AND {LIVE}"
+        ),
+        (address.scope.as_str(), address.id.as_str()),
+    )
+    .await?;
+    Ok((
+        Ref {
+            address: address.clone(),
+            revision: row.get(0)?,
+        },
+        row.get(1)?,
+    ))
+}
+
 pub(crate) async fn resolve(db: &Connection, address: &Address, when: AsOf) -> Result<Ref> {
     let key = (address.scope.as_str(), address.id.as_str());
     let row = match when {
-        AsOf::Current => {
-            one(
-                db,
-                "SELECT revision FROM live_heads WHERE scope=? AND id=?",
-                key,
-            )
-            .await?
-        }
+        AsOf::Current => return Ok(current(db, address).await?.0),
         AsOf::At { effective, known } => {
             one(
                 db,
@@ -59,11 +75,16 @@ pub(crate) async fn record(db: &Connection, r: &Ref) -> Result<Record> {
     let row = one(
         db,
         "SELECT statement, author, recorded_at, effective_from, basis
-            FROM revisions
+            FROM revisions INDEXED BY sqlite_autoindex_revisions_1
             WHERE scope=? AND id=? AND revision=?",
         r.key(),
     )
     .await?;
+    decode_record(&row, r)
+}
+
+/// Common projection of the first five columns for both record readers.
+pub(crate) fn decode_record(row: &crate::sql::Row, r: &Ref) -> Result<Record> {
     Ok(Record {
         basis: serde_json::from_value(serde_json::Value::String(row.get(4)?))
             .map_err(|_| Error::Integrity)?,

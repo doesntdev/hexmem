@@ -197,13 +197,7 @@ async fn rebuild(db: &Connection, scope: &str) -> Result<()> {
         while let Some(alias) = aliases.next().await? {
             terms.extend(lexical::terms(&alias.get::<String>(0)?))
         }
-        for word in terms {
-            db.execute(
-                "INSERT INTO terms(scope,term,id,revision) VALUES(?,?,?,?)",
-                (scope, word, id.as_str(), rev),
-            )
-            .await?;
-        }
+        lexical::write_terms(db, scope, &id, rev, terms).await?;
     }
     db.execute("INSERT INTO projection_gaps(scope,id,revision) SELECT scope,id,revision FROM heads WHERE scope=?",[scope]).await?;
     crate::passages::rebuild(db, scope).await?;

@@ -1,6 +1,8 @@
 //! Discover text in an authorized decision source without asserting it is a motive.
 use crate::{
-    Address, Error, Ref, Result, Span, evidence, lexical,
+    Address, Error, Ref, Result, Span, evidence,
+    history::LIVE,
+    lexical,
     sql::{Connection, Value},
 };
 use serde::Serialize;
@@ -124,27 +126,47 @@ pub(crate) async fn rebuild(db: &Connection, scope: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn locate(db: &Connection, scope: &str, query: &str) -> Result<(Vec<Lead>, bool)> {
+pub(crate) async fn locate(
+    db: &Connection,
+    scope: &str,
+    words: &BTreeSet<String>,
+) -> Result<(Vec<Lead>, bool)> {
     let mut ranks = BTreeMap::new();
-    let mut partial=db.query("SELECT 1 FROM passage_catalog c JOIN live_heads h ON h.scope=c.scope AND h.id=c.id AND h.revision=c.revision WHERE c.scope=? AND c.truncated=1 LIMIT 1",[scope]).await?.next().await?.is_some();
-    for word in lexical::terms(query).collect::<BTreeSet<_>>() {
-        let mut rows=db.query("SELECT p.id,p.revision,p.first_byte,p.last_byte FROM passage_terms p JOIN live_heads h ON h.scope=p.scope AND h.id=p.id AND h.revision=p.revision WHERE p.scope=? AND p.term=? ORDER BY p.id,p.first_byte LIMIT 65",(scope,word)).await?;
-        let mut count = 0;
-        while let Some(row) = rows.next().await? {
-            if count == 64 {
-                partial = true;
-                break;
-            }
-            count += 1;
-            let key = (
-                row.get::<String>(0)?,
-                row.get::<i64>(1)?,
-                row.get::<i64>(2)?,
-                row.get::<i64>(3)?,
-            );
-            *ranks.entry(key).or_insert(0u32) += 1;
-        }
-    }
+    let mut partial = db
+        .query(
+            format!(
+                "SELECT 1 FROM passage_catalog AS c INDEXED BY partial_passage
+                 CROSS JOIN heads AS h INDEXED BY sqlite_autoindex_heads_1
+                   ON h.scope=c.scope AND h.id=c.id AND h.revision=c.revision
+                 WHERE c.scope=? AND c.truncated=1 AND {LIVE} LIMIT 1"
+            ),
+            [scope],
+        )
+        .await?
+        .next()
+        .await?
+        .is_some();
+    // Only one revision per id is eligible, so including revision in the
+    // ordering preserves byte order and matches the posting index exactly.
+    let range = format!(
+        "SELECT p.id,p.revision,p.first_byte,p.last_byte
+             FROM passage_terms AS p INDEXED BY sqlite_autoindex_passage_terms_1
+             CROSS JOIN heads AS h INDEXED BY sqlite_autoindex_heads_1
+               ON h.scope=p.scope AND h.id=p.id AND h.revision=p.revision
+             WHERE p.scope=? AND p.term=? AND {LIVE}
+             ORDER BY p.id,p.revision,p.first_byte"
+    );
+    partial |= lexical::each_posting(db, scope, words, &range, 64, |row| {
+        let key = (
+            row.get::<String>(1)?,
+            row.get::<i64>(2)?,
+            row.get::<i64>(3)?,
+            row.get::<i64>(4)?,
+        );
+        *ranks.entry(key).or_insert(0u32) += 1;
+        Ok(())
+    })
+    .await?;
     let mut ranked: Vec<_> = ranks.into_iter().collect();
     ranked.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     let mut leads = vec![];
@@ -159,7 +181,7 @@ pub(crate) async fn locate(db: &Connection, scope: &str, query: &str) -> Result<
         };
         let row = crate::store::one(
             db,
-            "SELECT origin,digest FROM sources WHERE scope=? AND id=? AND revision=?",
+            "SELECT origin,digest,body FROM sources WHERE scope=? AND id=? AND revision=?",
             source.key(),
         )
         .await?;
@@ -170,7 +192,7 @@ pub(crate) async fn locate(db: &Connection, scope: &str, query: &str) -> Result<
             digest: row.get(1)?,
             bytes,
         };
-        let text = evidence::excerpt(db, &citation).await?;
+        let text = evidence::checked_excerpt(db, &citation, row.get_value(2)?).await?;
         leads.push(Lead {
             text,
             citation,
@@ -184,5 +206,5 @@ pub(crate) async fn issued(db: &Connection, span: &Span) -> Result<bool> {
     let (scope, id, rev) = span.source.key();
     let start = i64::try_from(span.bytes.start).map_err(|_| Error::Integrity)?;
     let end = i64::try_from(span.bytes.end).map_err(|_| Error::Integrity)?;
-    Ok(db.query("SELECT 1 FROM passage_terms WHERE scope=? AND id=? AND revision=? AND first_byte=? AND last_byte=? LIMIT 1",(scope,id,rev,start,end)).await?.next().await?.is_some())
+    Ok(db.query("SELECT 1 FROM passage_terms INDEXED BY passage_address WHERE scope=? AND id=? AND revision=? AND first_byte=? AND last_byte=? LIMIT 1",(scope,id,rev,start,end)).await?.next().await?.is_some())
 }

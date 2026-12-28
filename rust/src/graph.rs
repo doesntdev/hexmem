@@ -1,3 +1,4 @@
+use crate::history::LIVE;
 use crate::sql::{Connection, Value};
 use crate::{Actor, Address, Engine, Error, Ref, Result, Rights, history, lexical, store::one};
 use serde::{Deserialize, Serialize};
@@ -102,19 +103,26 @@ pub(crate) async fn traverse(db: &Connection, root: &Ref, budget: usize) -> Resu
         partial: false,
     };
     while !frontier.is_empty() {
-        let mut params = vec![Value::from(scope.as_str())];
-        let clauses = std::iter::repeat_n("(subject=? AND subject_rev=?)", frontier.len())
+        let slots = std::iter::repeat_n("(?,?)", frontier.len())
             .collect::<Vec<_>>()
-            .join(" OR ");
+            .join(",");
+        let mut params = Vec::with_capacity(frontier.len() * 2 + 2);
         for (id, rev) in frontier.drain(..) {
-            params.push(id.into());
+            params.push(Value::from(id));
             params.push(rev.into());
         }
+        params.push(scope.as_str().into());
         params.push(((budget - out.edges.len() + 1) as i64).into());
         let sql = format!(
-            "SELECT subject,subject_rev,relation,object_id,object_rev,author,recorded_at
-            FROM edges e JOIN live_heads h ON e.scope=h.scope AND e.object_id=h.id AND e.object_rev=h.revision WHERE e.scope=? AND ({clauses})
-            ORDER BY relation,subject,subject_rev,object_id,object_rev LIMIT ?"
+            "WITH frontier(id,rev) AS (VALUES {slots})
+             SELECT e.subject,e.subject_rev,e.relation,e.object_id,e.object_rev,e.author,e.recorded_at
+             FROM frontier AS f
+             CROSS JOIN edges AS e INDEXED BY sqlite_autoindex_edges_1
+               ON e.subject=f.id AND e.subject_rev=f.rev
+             CROSS JOIN heads AS h INDEXED BY sqlite_autoindex_heads_1
+               ON e.scope=h.scope AND e.object_id=h.id AND e.object_rev=h.revision
+             WHERE e.scope=? AND {LIVE}
+             ORDER BY e.relation,e.subject,e.subject_rev,e.object_id,e.object_rev LIMIT ?"
         );
         let mut rows = db.query(sql, params).await?;
         while let Some(row) = rows.next().await? {
